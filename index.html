@@ -343,7 +343,18 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
       <span dir="ltr" style="font-size:.78rem;color:rgba(255,255,255,.72)">Serve the folder over HTTP: python3 -m http.server</span></p>
     </div>
 
-    <div id="subjlist"></div>
+        <div id="subjlist"></div>
+
+    <div class="glass" id="syncBox">
+      <b>مزامنة الموبايل والتابلت</b>
+      <p style="margin:6px 0 10px;color:var(--txt2);font-size:.88rem">من الجهاز اللي عليه تقدمك دوس «نسخ رابط تقدمي» وابعته لنفسك واتساب، وافتحه على الجهاز التاني هيتزامن لوحده.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="row" id="syncCopy" style="flex:1;justify-content:center;margin:0"><b>نسخ رابط تقدمي</b></button>
+        <button class="row" id="syncImport" style="flex:1;justify-content:center;margin:0"><b>استيراد تقدمي</b></button>
+      </div>
+      <p id="syncMsg" style="margin:8px 0 0;color:var(--txt2);font-size:.85rem"></p>
+    </div>
+
 
     <p class="foot">الأسئلة والخيارات زي ما هي في المصدر، والإجابة الصح والشرح زي ما هما فيه.</p>
   </section>
@@ -3085,6 +3096,50 @@ syncFsBtn();
   window.__buildChart=buildChart;
 })();
 
+</script>
+
+<script>
+/* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
+(function(){
+  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
+  function collect(){var o={v:1,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
+  function enc(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function dec(c){c=c.replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';return JSON.parse(decodeURIComponent(escape(atob(c))));}
+  function merge(a,b){
+    if(typeof a==='number'&&typeof b==='number')return Math.max(a,b);
+    if(Array.isArray(a)&&Array.isArray(b)){var s={},out=[];a.concat(b).forEach(function(x){var k=JSON.stringify(x);if(!s[k]){s[k]=1;out.push(x);}});return out;}
+    if(a&&b&&typeof a==='object'&&typeof b==='object'){var o={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){o[k]=(k in a&&k in b)?merge(a[k],b[k]):(k in a?a[k]:b[k]);});return o;}
+    return b;
+  }
+  function apply(o){
+    if(!o||!o.d)throw new Error('bad');
+    Object.keys(o.d).forEach(function(k){
+      if(KEYS.indexOf(k)<0)return;
+      var cur=localStorage.getItem(k);
+      try{var a=JSON.parse(cur),b=JSON.parse(o.d[k]);localStorage.setItem(k,JSON.stringify(merge(a,b)));}
+      catch(e){localStorage.setItem(k,o.d[k]);}
+    });
+  }
+  function msg(t){var e=document.getElementById('syncMsg');if(e)e.textContent=t;}
+  var m=location.hash.match(/sync=([A-Za-z0-9\-_]+)/)||location.search.match(/[?&]sync=([A-Za-z0-9\-_]+)/);
+  if(m){try{apply(dec(m[1]));history.replaceState(null,'',location.pathname);msg('تمت مزامنة تقدمك ✅');setTimeout(function(){location.reload();},600);}catch(e){msg('رابط المزامنة مش سليم');}}
+  document.addEventListener('DOMContentLoaded',function(){
+    var c=document.getElementById('syncCopy'),i=document.getElementById('syncImport');
+    if(c)c.onclick=function(){
+      var link=location.origin+location.pathname+'#sync='+enc(collect());
+      function done(){msg('اتنسخ ✅ ابعته لنفسك واتساب وافتحه على الجهاز التاني');}
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(link).then(done,function(){prompt('انسخ الرابط ده:',link);});
+      else prompt('انسخ الرابط ده:',link);
+    };
+    if(i)i.onclick=function(){
+      var v=prompt('الصق رابط أو كود المزامنة هنا:');if(!v)return;
+      var mm=v.match(/sync=([A-Za-z0-9\-_]+)/);var code=mm?mm[1]:v.trim();
+      try{apply(dec(code));msg('تم الاستيراد ✅');setTimeout(function(){location.reload();},600);}
+      catch(e){msg('الكود مش سليم، اتأكد إنك نسخته كله');}
+    };
+  });
+  window.__syncTest={collect:collect,enc:enc,dec:dec,apply:apply};
+})();
 </script>
 </body>
 </html>
