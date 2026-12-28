@@ -3102,12 +3102,40 @@ syncFsBtn();
 /* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
 (function(){
   var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
-  function collect(){var o={v:1,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
+  function collect(){var o={v:2,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
+  function b64url(bytes){var bin='';bytes.forEach(function(b){bin+=String.fromCharCode(b);});return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+  function unb64(c){c=c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';var bin=atob(c),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
   function enc(o){return btoa(unescape(encodeURIComponent(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-  function dec(c){c=c.replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';return JSON.parse(decodeURIComponent(escape(atob(c))));}
+  function dec(c){return JSON.parse(decodeURIComponent(escape(atob(c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/')+Array((4-c.replace(/\s+/g,'').length%4)%4+1).join('=')))));}
+  async function enc2(o){
+    var json=JSON.stringify(o);
+    try{
+      if(window.CompressionStream){
+        var stream=new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
+        var buf=await new Response(stream).arrayBuffer();
+        return 'z'+b64url(new Uint8Array(buf));
+      }
+    }catch(e){}
+    return enc(o);
+  }
+  async function dec2(c){
+    c=String(c||'').trim();
+    try{c=decodeURIComponent(c);}catch(e){}
+    var mm=c.match(/sync=([A-Za-z0-9\-_]+)/);if(mm)c=mm[1];
+    c=c.replace(/\s+/g,'');
+    if(c.charAt(0)==='z'&&window.DecompressionStream){
+      var stream=new Blob([unb64(c.slice(1))]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return JSON.parse(await new Response(stream).text());
+    }
+    return dec(c);
+  }
   function merge(a,b){
     if(typeof a==='number'&&typeof b==='number')return Math.max(a,b);
-    if(Array.isArray(a)&&Array.isArray(b)){var s={},out=[];a.concat(b).forEach(function(x){var k=JSON.stringify(x);if(!s[k]){s[k]=1;out.push(x);}});return out;}
+    if(Array.isArray(a)&&Array.isArray(b)){
+      var hasNull=a.indexOf(null)>=0||b.indexOf(null)>=0;
+      if(hasNull){var out=[],n=Math.max(a.length,b.length);for(var i=0;i<n;i++)out.push(a[i]!=null?a[i]:(b[i]!=null?b[i]:null));return out;}
+      var s={},res=[];a.concat(b).forEach(function(x){var k=JSON.stringify(x);if(!s[k]){s[k]=1;res.push(x);}});return res;
+    }
     if(a&&b&&typeof a==='object'&&typeof b==='object'){var o={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){o[k]=(k in a&&k in b)?merge(a[k],b[k]):(k in a?a[k]:b[k]);});return o;}
     return b;
   }
@@ -3121,24 +3149,27 @@ syncFsBtn();
     });
   }
   function msg(t){var e=document.getElementById('syncMsg');if(e)e.textContent=t;}
-  var m=location.hash.match(/sync=([A-Za-z0-9\-_]+)/)||location.search.match(/[?&]sync=([A-Za-z0-9\-_]+)/);
-  if(m){try{apply(dec(m[1]));history.replaceState(null,'',location.pathname);msg('تمت مزامنة تقدمك ✅');setTimeout(function(){location.reload();},600);}catch(e){msg('رابط المزامنة مش سليم');}}
+  async function importCode(code){
+    apply(await dec2(code));
+    msg('تمت مزامنة تقدمك ✅');
+    setTimeout(function(){location.reload();},700);
+  }
   document.addEventListener('DOMContentLoaded',function(){
+    var m=location.hash.match(/sync=([A-Za-z0-9\-_]+)/)||location.search.match(/[?&]sync=([A-Za-z0-9\-_]+)/);
+    if(m){importCode(m[1]).then(function(){history.replaceState(null,'',location.pathname);}).catch(function(){msg('رابط المزامنة ناقص أو مش سليم — انسخه كله من الجهاز التاني وحاول تاني');});}
     var c=document.getElementById('syncCopy'),i=document.getElementById('syncImport');
-    if(c)c.onclick=function(){
-      var link=location.origin+location.pathname+'#sync='+enc(collect());
+    if(c)c.onclick=async function(){
+      var link=location.origin+location.pathname+'#sync='+(await enc2(collect()));
       function done(){msg('اتنسخ ✅ ابعته لنفسك واتساب وافتحه على الجهاز التاني');}
       if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(link).then(done,function(){prompt('انسخ الرابط ده:',link);});
       else prompt('انسخ الرابط ده:',link);
     };
     if(i)i.onclick=function(){
       var v=prompt('الصق رابط أو كود المزامنة هنا:');if(!v)return;
-      var mm=v.match(/sync=([A-Za-z0-9\-_]+)/);var code=mm?mm[1]:v.trim();
-      try{apply(dec(code));msg('تم الاستيراد ✅');setTimeout(function(){location.reload();},600);}
-      catch(e){msg('الكود مش سليم، اتأكد إنك نسخته كله');}
+      importCode(v).catch(function(){msg('الكود ناقص أو مش سليم، اتأكد إنك نسخته كله');});
     };
   });
-  window.__syncTest={collect:collect,enc:enc,dec:dec,apply:apply};
+  window.__syncTest={collect:collect,enc:enc,dec:dec,enc2:enc2,dec2:dec2,apply:apply};
 })();
 </script>
 </body>
