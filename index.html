@@ -618,6 +618,7 @@ const MIS_KEY = 'quiz_mistakes_v1';
 const VOICE_KEY = 'quiz_voice_explain';
 const VOICE_MARK_KEY = 'quiz_voice_marks_v1';
 const PARTPROG_KEY = 'quiz_partprog_v1';
+const PARTPROG_BACKFILL_KEY = 'quiz_partprog_backfill_v1';
 
 /* ---- TEMPORARY: within Dr Asmaa's 7 lectures show only her 73 bank questions; Dr Ahmed's 6 lectures stay full. Set ONLY_ASMAA=false to restore; no data is deleted. ---- */
 const ONLY_ASMAA = true;
@@ -852,6 +853,152 @@ function clearProg(id){
   const all = getProgAll();
   delete all[scopedId(id || (LEC && LEC.id))];
   try{ localStorage.setItem(PROG_KEY, JSON.stringify(all)); }catch(e){}
+}
+
+/* Backfill per-part progress for parts solved BEFORE quiz_partprog_v1
+   existed (their prog was cleared on finish, so they showed «لسه
+   مابدأتش»). Evidence only, never a guess beyond it:
+   - saved prog order/results/perPart: exact answered/correct per part
+   - mistakes list «p:n» and voice marks «subject|lec|p|n»: that question
+     was answered
+   - best score: total == whole lecture -> every part done; total ==
+     cumulative size of the first k parts -> those parts done; total ==
+     size of exactly one part -> that part done (if several parts share
+     that size, only when the other evidence points at a single part)
+   Runs once per lecture per evidence signature; the result merges into
+   quiz_partprog_v1 (max) so it syncs like the rest of his progress. */
+function backfillPartProgress(lec, parts){
+  if(!lec || !lec.id || !parts || !parts.length) return;
+  const sid = scopedId(lec.id);
+  const best = getBest()[sid] || null;
+  const prog = getProgAll()[sid] || null;
+  const misAll = getMisAll();
+  const mis = (misAll[sid] || []).concat(sid !== lec.id ? (misAll[lec.id] || []) : []);
+  const marks = (typeof getVoiceMarks === 'function') ? getVoiceMarks() : {};
+  const voiceKeys = Object.keys(marks).filter(function(k){
+    const b = String(k).split('|');
+    return b.length === 4 && b[1] === lec.id;
+  });
+  const sig = [best ? (best.correct + '/' + best.total + '@' + (best.at || 0)) : '',
+               prog ? (prog.at || 0) : '', mis.slice().sort().join(','),
+               voiceKeys.sort().join(',')].join('#');
+  let flags = {};
+  try{ flags = JSON.parse(localStorage.getItem(PARTPROG_BACKFILL_KEY) || '{}'); }catch(e){}
+  if(flags[sid] === sig) return;
+
+  const byPart = {};   // p -> {answered:Set of n, correct:Set of n, nCount, okCount}
+  const partOfQ = {};
+  parts.forEach(function(p){
+    byPart[p.p] = {answered:{}, correct:{}, nCount:0, okCount:0, total:(p.q || []).length};
+    (p.q || []).forEach(function(q){ partOfQ[q.n] = p.p; });
+  });
+  function markAnswered(p, n, ok){
+    const e = byPart[p];
+    if(!e || partOfQ[n] === undefined || String(partOfQ[n]) !== String(p)) return;
+    e.answered[n] = 1;
+    if(ok) e.correct[n] = 1;
+  }
+  if(prog){
+    (prog.order || []).forEach(function(pair, idx){
+      const r = prog.results && prog.results[idx];
+      if(r) markAnswered(pair[0], pair[1], !!r.ok);
+    });
+    Object.keys(prog.perPart || {}).forEach(function(k){
+      if(!byPart[k]) return;
+      byPart[k].nCount = Math.max(byPart[k].nCount, prog.perPart[k].n || 0);
+      byPart[k].okCount = Math.max(byPart[k].okCount, prog.perPart[k].ok || 0);
+    });
+    if(!prog.order && prog.part !== 'all' && byPart[prog.part])
+      byPart[prog.part].nCount = Math.max(byPart[prog.part].nCount,
+        (prog.results || []).filter(Boolean).length);
+  }
+  mis.forEach(function(k){
+    const b = String(k).split(':');
+    markAnswered(+b[0], +b[1], false);
+  });
+  voiceKeys.forEach(function(k){
+    const b = String(k).split('|');
+    markAnswered(+b[2], +b[3], false);
+  });
+
+  const doneParts = {};   // p -> correct count if known, else -1
+  if(best && best.total){
+    const lecTotal = parts.reduce(function(a, p){ return a + (p.q || []).length; }, 0);
+    const allCorrect = best.correct >= best.total;
+    if(best.total >= lecTotal){
+      parts.forEach(function(p){ doneParts[p.p] = allCorrect ? (p.q || []).length : -1; });
+    } else {
+      let cum = 0, prefix = [];
+      for(let i = 0; i < parts.length; i++){
+        cum += (parts[i].q || []).length;
+        prefix.push(parts[i]);
+        if(cum === best.total){
+          /* unless the other evidence points only outside this prefix
+             (he solved a later part alone, not the first ones) */
+          const touched = parts.filter(function(p){
+            const e = byPart[p.p];
+            return Object.keys(e.answered).length || e.nCount;
+          });
+          const prefixTouched = prefix.some(function(p){ return touched.indexOf(p) >= 0; });
+          if(!touched.length || prefixTouched){
+            prefix.forEach(function(p){
+              doneParts[p.p] = allCorrect ? (p.q || []).length
+                : (prefix.length === 1 ? Math.min(best.correct || 0, best.total) : -1);
+            });
+          }
+          break;
+        }
+        if(cum > best.total) break;
+      }
+      if(!Object.keys(doneParts).length){
+        const sameSize = parts.filter(function(p){ return (p.q || []).length === best.total; });
+        if(sameSize.length === 1){
+          doneParts[sameSize[0].p] = Math.min(best.correct || 0, best.total);
+        } else if(sameSize.length > 1){
+          const touched = sameSize.filter(function(p){
+            const e = byPart[p.p];
+            return Object.keys(e.answered).length || e.nCount;
+          });
+          if(touched.length === 1)
+            doneParts[touched[0].p] = Math.min(best.correct || 0, best.total);
+        }
+      }
+    }
+  }
+
+  const all = getPartProgAll();
+  const byLec = all[sid] || {};
+  let changed = false;
+  parts.forEach(function(p){
+    const e = byPart[p.p];
+    let answered = Math.max(Object.keys(e.answered).length, e.nCount);
+    let correct = Math.max(Object.keys(e.correct).length, e.okCount);
+    if(doneParts[p.p] !== undefined){
+      answered = Math.max(answered, e.total);
+      if(doneParts[p.p] >= 0) correct = Math.max(correct, doneParts[p.p]);
+    }
+    answered = Math.min(answered, e.total);
+    correct = Math.min(correct, answered);
+    if(!answered) return;
+    const prev = byLec[String(p.p)] || {};
+    const next = {
+      answered: Math.max(prev.answered || 0, answered),
+      correct: Math.max(prev.correct || 0, correct),
+      total: Math.max(prev.total || 0, e.total),
+      at: Date.now()
+    };
+    if(next.answered !== (prev.answered || 0) || next.correct !== (prev.correct || 0) ||
+       next.total !== (prev.total || 0)){
+      byLec[String(p.p)] = next;
+      changed = true;
+    }
+  });
+  if(changed){
+    all[sid] = byLec;
+    try{ localStorage.setItem(PARTPROG_KEY, JSON.stringify(all)); }catch(e){}
+  }
+  flags[sid] = sig;
+  try{ localStorage.setItem(PARTPROG_BACKFILL_KEY, JSON.stringify(flags)); }catch(e){}
 }
 
 /* ---------------- mistakes (wrong answers, one list per lecture) ---------------- */
@@ -1156,6 +1303,7 @@ function loadLecture(s, lec){
     .then(function(data){
       PARTS = asmaaFilterParts(lec.id, Array.isArray(data) ? data : (data.parts || []));
       DATA = PARTS;
+      backfillPartProgress(lec, PARTS);
       const total = countOf(PARTS);
       lec.count = total;
       $('lecCount').textContent = total;
@@ -3220,7 +3368,7 @@ syncFsBtn();
 <script>
 /* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
 (function(){
-  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
+  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_partprog_backfill_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
   function collect(){var o={v:2,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
   function b64url(bytes){var bin='';bytes.forEach(function(b){bin+=String.fromCharCode(b);});return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function unb64(c){c=c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';var bin=atob(c),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
