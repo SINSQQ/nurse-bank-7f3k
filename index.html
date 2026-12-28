@@ -617,6 +617,7 @@ const PROG_KEY = 'quiz_prog_v1';
 const MIS_KEY = 'quiz_mistakes_v1';
 const VOICE_KEY = 'quiz_voice_explain';
 const VOICE_MARK_KEY = 'quiz_voice_marks_v1';
+const PARTPROG_KEY = 'quiz_partprog_v1';
 
 /* ---- TEMPORARY: within Dr Asmaa's 7 lectures show only her 73 bank questions; Dr Ahmed's 6 lectures stay full. Set ONLY_ASMAA=false to restore; no data is deleted. ---- */
 const ONLY_ASMAA = true;
@@ -806,6 +807,46 @@ function saveProg(){
     at: Date.now()
   };
   try{ localStorage.setItem(PROG_KEY, JSON.stringify(all)); }catch(e){}
+  recordPartProgress();
+}
+
+/* Per-part answered counts that survive finishing a part (prog is cleared on
+   finish) and solving via «الكل». Synced like other progress keys. */
+function getPartProgAll(){
+  try{ return JSON.parse(localStorage.getItem(PARTPROG_KEY) || '{}'); }catch(e){ return {}; }
+}
+function partProgOf(id, part){
+  if(!id) return null;
+  const byLec = getPartProgAll()[scopedId(id)] || {};
+  return byLec[String(part)] || null;
+}
+function recordPartProgress(){
+  if(!LEC || state.review || !state.queue.length) return;
+  const counts = {};
+  state.queue.forEach(function(it, idx){
+    const r = state.results[idx];
+    if(!counts[it.p]) counts[it.p] = {answered:0, correct:0, total:0};
+    counts[it.p].total++;
+    if(r){ counts[it.p].answered++; if(r.ok) counts[it.p].correct++; }
+  });
+  Object.keys(state.perPart || {}).forEach(function(k){
+    if(!counts[k]) counts[k] = {answered:0, correct:0, total:0};
+    counts[k].answered = Math.max(counts[k].answered, state.perPart[k].n || 0);
+    counts[k].correct = Math.max(counts[k].correct, state.perPart[k].ok || 0);
+  });
+  const all = getPartProgAll();
+  const byLec = all[scopedId(LEC.id)] || {};
+  Object.keys(counts).forEach(function(k){
+    const prev = byLec[k] || {};
+    byLec[k] = {
+      answered: Math.max(prev.answered || 0, counts[k].answered),
+      correct: Math.max(prev.correct || 0, counts[k].correct),
+      total: Math.max(prev.total || 0, counts[k].total),
+      at: Date.now()
+    };
+  });
+  all[scopedId(LEC.id)] = byLec;
+  try{ localStorage.setItem(PARTPROG_KEY, JSON.stringify(all)); }catch(e){}
 }
 function clearProg(id){
   const all = getProgAll();
@@ -1060,11 +1101,24 @@ function partProgLine(p){
     sp = byLec[String(p.p)] || null;
   }
   let answered = sp ? sp.answered : 0;
+  const stored = partProgOf(LEC && LEC.id, p.p);
+  if(stored) answered = Math.max(answered, stored.answered || 0);
   const prog = getProg(LEC && LEC.id);
   let resume = '';
-  if(prog && String(prog.part) === String(p.p) && prog.total){
-    answered = Math.max(answered, (prog.results || []).filter(Boolean).length);
-    if(answered < total) resume = ' · وقفت عند سؤال ' + ((prog.i || 0) + 1);
+  if(prog && prog.total){
+    /* count this part's answered questions whatever mode he solved in
+       (single part, «الكل», or another part) */
+    let inPart = 0;
+    (prog.order || []).forEach(function(pair, idx){
+      if(String(pair[0]) === String(p.p) && prog.results && prog.results[idx]) inPart++;
+    });
+    const pp = (prog.perPart || {})[String(p.p)] || (prog.perPart || {})[p.p];
+    if(pp) inPart = Math.max(inPart, pp.n || 0);
+    if(!prog.order && String(prog.part) === String(p.p))
+      inPart = Math.max(inPart, (prog.results || []).filter(Boolean).length);
+    answered = Math.max(answered, inPart);
+    if(String(prog.part) === String(p.p) && answered < total)
+      resume = ' · وقفت عند سؤال ' + ((prog.i || 0) + 1);
   }
   answered = Math.min(answered, total);
   if(answered >= total && total) return '✓ حليت ' + answered + ' من ' + total + ' · خلّصت الجزء ده';
@@ -2366,6 +2420,7 @@ $('sheet').onclick = function(e){ if(e.target.id === 'sheet') closeSheet(); };
 function showResult(){
   cancelTimer();
   if(!state.review){
+    recordPartProgress();
     clearProg(LEC && LEC.id);
     $('resumeBar').hidden = true;
   }
@@ -3165,7 +3220,7 @@ syncFsBtn();
 <script>
 /* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
 (function(){
-  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
+  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
   function collect(){var o={v:2,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
   function b64url(bytes){var bin='';bytes.forEach(function(b){bin+=String.fromCharCode(b);});return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function unb64(c){c=c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';var bin=atob(c),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
