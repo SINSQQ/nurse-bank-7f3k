@@ -1108,6 +1108,7 @@ function loadLecture(s, lec){
       $('lecSub').textContent = lec.en + ' · ' + total + ' سؤال' +
         (PARTS.length > 1 ? (' في ' + PARTS.length + ' أجزاء') : ' في جزء واحد');
       renderLecture();
+      preloadLecturePack(lec.id);
       loadPartsProgress();
       getSummary(s.id, function(d){ syncMistakes(s, d); refreshMistakeBtn(); loadPartsProgress(); });
       const prog = getProg(lec.id);
@@ -1282,7 +1283,7 @@ if($('spkBtn')){
   if(!speechOk()){ $('spkBtn').style.display = 'none'; }
   $('spkBtn').onclick = function(){
     if(SPK.busy){ stopSpeak(); return; }
-    if(QAUD.el){ stopQAudio(); return; }
+    if(QAUD.el && !QAUD.el.paused){ stopQAudio(); return; }
     var it = state.queue[state.i];
     if(!it) return;
     if(playQuestionRecord(it.q, !state.voice)) return;
@@ -1291,7 +1292,7 @@ if($('spkBtn')){
 }
 if($('spkEx')){
   $('spkEx').onclick = function(){
-    if(QAUD.el){ stopQAudio(); return; }
+    if(QAUD.el && !QAUD.el.paused){ stopQAudio(); return; }
     var it = state.queue[state.i];
     if(it) readExplanation(it.q);
   };
@@ -1311,6 +1312,7 @@ if($('voiceBtn')){
     var item = state.queue[state.i];
     if(!state.voice){ stopSpeak(); stopQAudio(); return; }
     unlockAudio();
+    if(LEC && LEC.id) preloadLecturePack(LEC.id);
     if(!item) return;
     // Listening flow: read the question record, he answers, the
     // explanation record plays, then it moves to the next question.
@@ -1425,6 +1427,24 @@ function clipBlobUrl(name){
     });
   });
 }
+function preloadLecturePack(lecId){
+  // Warm the pack cache early so play() is not stuck behind a multi-MB
+  // download after the tap (that loses the user-gesture and Chrome
+  // silently blocks playback).
+  loadAudioIndex().then(function(idx){
+    var pack=null;
+    for(var k in idx){ if(k.indexOf('pediatrics-'+lecId+'-')===0){ pack=idx[k][0]; break; } }
+    if(pack && !APACK.packs[pack]){
+      var PARTS = {"anemia.txt":3,"cardiology.txt":3,"glomerulonephritis.txt":2,"hemophilia.txt":2,"hemostasis.txt":2,"jaundice.txt":3,"nephrotic.txt":2,"nosocomial.txt":3,"resuscitation.txt":2};
+      var names = PARTS[pack] ? Array.from({length: PARTS[pack]}, function(_, i){ return pack + '.' + (i + 1); }) : [pack];
+      APACK.packs[pack] = Promise.all(names.map(function(n){
+        return fetch('audio/packs/' + n, {cache:'force-cache'})
+          .then(function(r){ if(!r.ok) throw new Error('pack'); return r.text(); });
+      })).then(function(ts){ return ts.join(''); });
+      APACK.packs[pack].catch(function(){ delete APACK.packs[pack]; });
+    }
+  }).catch(function(){});
+}
 function qClipName(q){
   var item = state.queue[state.i];
   if(!item || !LEC || !SUBJECT) return null;
@@ -1440,37 +1460,62 @@ function qClipUrl(q){
   if(!item || !LEC || !SUBJECT) return null;
   return 'audio/q/' + SUBJECT.id + '-' + LEC.id + '-' + item.p + '-' + q.n + '-q.mp3';
 }
-var QAUD = { el: null, noAdvance: false, token: 0 };
+var QAUD = { el: null, noAdvance: false, token: 0, unlocked: false, pending: null };
 function stopQAudio(){
   QAUD.token++;
-  if(QAUD.el){ try{ QAUD.el.pause(); }catch(e){} QAUD.el.src = ''; QAUD.el = null; }
+  QAUD.pending = null;
+  if(QAUD.el){ try{ QAUD.el.pause(); }catch(e){} }
 }
 function unlockAudio(){
   try{
     var AC = window.AudioContext || window.webkitAudioContext;
     if(AC){ if(!QAUD.ctx) QAUD.ctx = new AC(); if(QAUD.ctx.resume) QAUD.ctx.resume(); }
   }catch(e){}
+  // Play a silent blip on the shared element inside the tap gesture so
+  // later async src swaps on the same element are allowed by autoplay policy.
+  try{
+    if(!QAUD.el) QAUD.el = new Audio();
+    if(!QAUD.unlocked){
+      QAUD.el.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+      var pr = QAUD.el.play();
+      if(pr && pr.then) pr.then(function(){ QAUD.unlocked = true; }).catch(function(){});
+      else QAUD.unlocked = true;
+    }
+  }catch(e){}
+  if(QAUD.pending){ var p = QAUD.pending; QAUD.pending = null; p(); }
+}
+document.addEventListener('pointerdown', function(){ unlockAudio(); }, true);
+function playClip(a, url, my, onFail){
+  a.src = url;
+  var pr = a.play();
+  if(pr && pr.catch) pr.catch(function(err){
+    if(my !== QAUD.token) return;
+    // Autoplay blocked (async pack download ate the gesture): retry on
+    // the very next tap anywhere instead of failing silently.
+    QAUD.pending = function(){ if(my === QAUD.token){ var p2 = a.play(); if(p2 && p2.catch) p2.catch(function(){ if(onFail) onFail(); }); } };
+    showVoiceNote(true);
+    var n = $('voiceNote');
+    if(n) n.textContent = '🎧 دوس أي حتة في الشاشة عشان الصوت يشتغل';
+  });
 }
 function playQuestionRecord(q, robotFallback){
   var name = qClipName(q);
   if(!name) return false;
   stopSpeak(); stopQAudio();
   var my = QAUD.token;
-  var a = new Audio();
+  if(!QAUD.el) QAUD.el = new Audio();
+  var a = QAUD.el;
   clipBlobUrl(name).then(function(url){
-    if(my !== QAUD.token || QAUD.el !== a) return;
-    a.src = url;
-    var pr = a.play(); if(pr && pr.catch) pr.catch(function(){});
-  }).catch(function(){ if(QAUD.el === a && my === QAUD.token){ QAUD.el = null; if(robotFallback) readQuestion(q); } });
+    if(my !== QAUD.token) return;
+    playClip(a, url, my, function(){ if(robotFallback) readQuestion(q); });
+  }).catch(function(){ if(my === QAUD.token && robotFallback) readQuestion(q); });
   a.preload = 'auto';
-  QAUD.el = a;
   function missing(){
-    if(QAUD.el !== a || my !== QAUD.token) return;
-    QAUD.el = null;
+    if(my !== QAUD.token) return;
     // No robot voice while the listening toggle is ON.
     if(robotFallback) readQuestion(q);
   }
-  a.onended = function(){ if(QAUD.el === a) QAUD.el = null; };
+  a.onended = function(){};
   a.onerror = missing;
   return true;
 }
@@ -1528,14 +1573,13 @@ function readExplanation(q, autoAdvance){
   stopSpeak(); stopQAudio();
   var my = QAUD.token;
   QAUD.noAdvance = false;
-  var a = new Audio();
+  if(!QAUD.el) QAUD.el = new Audio();
+  var a = QAUD.el;
   clipBlobUrl(name).then(function(url){
-    if(my !== QAUD.token || QAUD.el !== a) return;
-    a.src = url;
-    var pr = a.play(); if(pr && pr.catch) pr.catch(function(){});
-  }).catch(function(){ if(QAUD.el === a && my === QAUD.token){ QAUD.el = null; showVoiceNote(true); } });
+    if(my !== QAUD.token) return;
+    playClip(a, url, my, function(){ showVoiceNote(true); });
+  }).catch(function(){ if(my === QAUD.token) showVoiceNote(true); });
   a.preload = 'auto';
-  QAUD.el = a;
   function goNext(delay){
     if(!autoAdvance || !state.voice || QAUD.noAdvance) return;
     if(my !== QAUD.token || state.i !== idx || !state.results[idx]) return;
@@ -1545,17 +1589,17 @@ function readExplanation(q, autoAdvance){
     }, delay);
   }
   a.onplaying = function(){
-    if(QAUD.el !== a) return;
+    if(my !== QAUD.token) return;
     showVoiceNote(false);
     setVoiceMark(item);
   };
   a.onended = function(){
-    if(QAUD.el === a) QAUD.el = null;
+    if(my !== QAUD.token) return;
     goNext(300);
   };
   function missing(){
-    if(QAUD.el !== a || my !== QAUD.token) return;
-    QAUD.el = null;
+    if(my !== QAUD.token) return;
+    var n = $('voiceNote'); if(n) n.textContent = '🎧 ريكورد الشرح لسه بيجهز للمحاضرة دي';
     showVoiceNote(true);
     goNext(900);
   }
