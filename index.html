@@ -347,8 +347,13 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
 
     <div class="glass" id="syncBox">
       <b>مزامنة الموبايل والتابلت</b>
-      <p style="margin:6px 0 10px;color:var(--txt2);font-size:.88rem">من الجهاز اللي عليه تقدمك دوس «نسخ رابط تقدمي» وابعته لنفسك واتساب، وافتحه على الجهاز التاني هيتزامن لوحده.</p>
+      <p style="margin:6px 0 10px;color:var(--txt2);font-size:.88rem" id="syncDesc">فعّل المزامنة التلقائية مرة واحدة، واكتب الكود على الجهاز التاني، وبعدها تقدمك هيتزامن لوحده من غير نسخ روابط.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="row" id="syncAuto" style="flex:1;justify-content:center;margin:0"><b>فعّل المزامنة التلقائية</b></button>
+        <button class="row" id="syncCodeBtn" style="flex:1;justify-content:center;margin:0"><b>عندي كود مزامنة</b></button>
+      </div>
+      <p id="syncCodeShow" dir="ltr" style="margin:10px 0 0;text-align:center;font-weight:700;word-break:break-all" hidden></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button class="row" id="syncCopy" style="flex:1;justify-content:center;margin:0"><b>نسخ رابط تقدمي</b></button>
         <button class="row" id="syncImport" style="flex:1;justify-content:center;margin:0"><b>استيراد تقدمي</b></button>
       </div>
@@ -3184,7 +3189,110 @@ syncFsBtn();
       importCode(v).catch(function(){msg('الكود ناقص أو مش سليم، اتأكد إنك نسخته كله');});
     };
   });
-  window.__syncTest={collect:collect,enc:enc,dec:dec,enc2:enc2,dec2:dec2,apply:apply};
+  /* ---- Automatic sync: secret code once per device, then auto push/pull.
+     Pointer object (restful-api.dev, CORS *) holds only a paste key;
+     compressed progress lives on pastes.dev. Manual link stays as fallback. ---- */
+  var CODE_KEY='quiz_sync_code', META_KEY='quiz_sync_meta';
+  var pushing=false,pulling=false,applyingRemote=false,pushTimer=null,lastHash='';
+  function syncCode(){return (localStorage.getItem(CODE_KEY)||'').trim();}
+  function meta(){try{return JSON.parse(localStorage.getItem(META_KEY))||{};}catch(e){return{};}}
+  function setMeta(m){try{localStorage.setItem(META_KEY,JSON.stringify(m));}catch(e){}}
+  function hashOf(s){var h=0;for(var i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0;}return String(h)+':'+s.length;}
+  function showCode(){
+    var code=syncCode(),el=document.getElementById('syncCodeShow'),btn=document.getElementById('syncAuto'),desc=document.getElementById('syncDesc');
+    if(el&&code){el.hidden=false;el.textContent=code;}
+    if(btn&&code)btn.innerHTML='<b>نسخ كود المزامنة</b>';
+    if(desc&&code)desc.textContent='المزامنة التلقائية شغالة ✅ اكتب الكود ده مرة واحدة على الجهاز التاني من «عندي كود مزامنة»، وبعدها التقدم هيتزامن لوحده.';
+  }
+  async function pushNow(){
+    var code=syncCode();if(!code||pushing||applyingRemote)return;
+    var payload=await enc2(collect()),h=hashOf(payload);
+    if(h===lastHash)return;
+    pushing=true;
+    try{
+      var r=await fetch('https://api.pastes.dev/post',{method:'POST',headers:{'Content-Type':'text/plain'},body:payload});
+      if(!r.ok)throw new Error('paste '+r.status);
+      var key=(await r.json()).key;if(!key)throw new Error('no key');
+      var t=Date.now();
+      var r2=await fetch('https://api.restful-api.dev/objects/'+encodeURIComponent(code),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'nurse-sync',data:{k:key,t:t}})});
+      if(!r2.ok)throw new Error('pointer '+r2.status);
+      lastHash=h;var m=meta();m.k=key;m.t=t;setMeta(m);
+      msg('اتزامن تقدمك تلقائيًا ✅');
+    }catch(e){msg('المزامنة التلقائية وقفت مؤقتًا، هحاول تاني لوحدي');}
+    pushing=false;
+  }
+  function schedulePush(){if(!syncCode()||applyingRemote)return;clearTimeout(pushTimer);pushTimer=setTimeout(pushNow,4000);}
+  async function pullNow(reloadIfChanged){
+    var code=syncCode();if(!code||pulling||pushing)return;
+    pulling=true;
+    try{
+      var r=await fetch('https://api.restful-api.dev/objects/'+encodeURIComponent(code),{cache:'no-store'});
+      if(!r.ok)throw new Error('pointer '+r.status);
+      var d=(await r.json()).data||{},m=meta();
+      if(d.k&&d.k!==m.k){
+        var r2=await fetch('https://api.pastes.dev/'+encodeURIComponent(d.k),{cache:'no-store'});
+        if(!r2.ok)throw new Error('paste '+r2.status);
+        var payload=(await r2.text()).trim();
+        applyingRemote=true;
+        try{apply(await dec2(payload));}finally{applyingRemote=false;}
+        m.k=d.k;m.t=d.t||Date.now();setMeta(m);
+        lastHash=hashOf(await enc2(collect()));
+        msg('وصل تقدمك من الجهاز التاني ✅');
+        if(reloadIfChanged)setTimeout(function(){location.reload();},600);
+        else schedulePush();
+      }
+    }catch(e){/* silent: retry on next focus/interval */}
+    pulling=false;
+  }
+  async function enableAuto(){
+    if(syncCode()){
+      var code=syncCode();
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(code).then(function(){msg('اتنسخ كود المزامنة ✅ اكتبه على الجهاز التاني');},function(){prompt('انسخ كود المزامنة:',code);});
+      else prompt('انسخ كود المزامنة:',code);
+      return;
+    }
+    msg('بفعّل المزامنة التلقائية...');
+    try{
+      var r=await fetch('https://api.restful-api.dev/objects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'nurse-sync',data:{k:'',t:0}})});
+      if(!r.ok)throw new Error('create '+r.status);
+      var id=(await r.json()).id;if(!id)throw new Error('no id');
+      localStorage.setItem(CODE_KEY,id);showCode();lastHash='';
+      await pushNow();
+      msg('المزامنة التلقائية اشتغلت ✅ اكتب الكود اللي فوق على الجهاز التاني مرة واحدة بس');
+    }catch(e){msg('معرفتش أفعّل المزامنة دلوقتي، جرّب تاني أو استخدم رابط التقدم');}
+  }
+  async function enterCode(){
+    var v=prompt('اكتب كود المزامنة اللي ظهر على الجهاز التاني:');if(!v)return;
+    v=v.trim().replace(/\s+/g,'');
+    if(!/^[A-Za-z0-9_-]{8,64}$/.test(v)){msg('الكود شكله مش سليم، اتأكد منه وحاول تاني');return;}
+    localStorage.setItem(CODE_KEY,v);setMeta({});showCode();
+    msg('بربط الجهاز ده وبجيب تقدمك...');
+    await pullNow(true);
+    await pushNow();
+    msg('الجهاز ده اتربط ✅ تقدمك هيتزامن تلقائيًا من دلوقتي');
+  }
+  /* Push automatically whenever progress keys change. */
+  try{
+    var origSet=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(k,v){origSet.call(this,k,v);if(KEYS.indexOf(k)>=0)schedulePush();};
+  }catch(e){}
+  document.addEventListener('DOMContentLoaded',function(){
+    showCode();
+    var a=document.getElementById('syncAuto'),b=document.getElementById('syncCodeBtn');
+    if(a)a.onclick=enableAuto;
+    if(b)b.onclick=enterCode;
+    if(syncCode()){
+      pullNow(true).then(function(){schedulePush();});
+      setInterval(function(){if(!document.hidden)pullNow(false);},45000);
+      setInterval(schedulePush,30000);
+    }
+  });
+  window.addEventListener('focus',function(){if(syncCode())pullNow(false);});
+  document.addEventListener('visibilitychange',function(){
+    if(!syncCode())return;
+    if(document.hidden)pushNow();else pullNow(false);
+  });
+  window.__syncTest={collect:collect,enc:enc,dec:dec,enc2:enc2,dec2:dec2,apply:apply,pushNow:pushNow,pullNow:pullNow,enableAuto:enableAuto,enterCode:enterCode};
 })();
 </script>
 </body>
