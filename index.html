@@ -602,6 +602,35 @@ const MIS_KEY = 'quiz_mistakes_v1';
 const VOICE_KEY = 'quiz_voice_explain';
 const VOICE_MARK_KEY = 'quiz_voice_marks_v1';
 
+/* ---- TEMPORARY: within Dr Asmaa's 7 lectures show only her 73 bank questions; Dr Ahmed's 6 lectures stay full. Set ONLY_ASMAA=false to restore; no data is deleted. ---- */
+const ONLY_ASMAA = true;
+const ASMAA_ALLOW = {"nephrotic": [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33], "hemostasis": [28, 29, 30, 31, 32], "uti": [15, 16, 18, 19, 20, 21, 22, 23, 111], "nosocomial": [51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 210], "glomerulonephritis": [114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129], "newborn": [59, 60, 61, 62, 63, 64, 65, 66, 67, 68], "resuscitation": [148, 149, 150, 151, 152, 153, 154, 155, 156, 157]};
+function asmaaFilterManifest(m){
+  if(!ONLY_ASMAA) return m;
+  (m.subjects || []).forEach(function(s){
+    (s.lectures || []).forEach(function(l){
+      if(!ASMAA_ALLOW[l.id]) return;   // Dr Ahmed lectures: full, unchanged
+      var c = ASMAA_ALLOW[l.id].length;
+      l.ar = String(l.ar || '').replace(/\(\d+\)\s*$/, '(' + c + ')');
+      l.en = String(l.en || '').replace(/\(\d+\)\s*$/, '(' + c + ')');
+      l.count = c;
+    });
+  });
+  return m;
+}
+function asmaaFilterParts(lecId, parts){
+  if(!ONLY_ASMAA) return parts;
+  var allow = ASMAA_ALLOW[lecId];
+  if(!allow) return parts;   // Dr Ahmed lecture: show everything
+  var set = {};
+  allow.forEach(function(n){ set[n] = 1; });
+  return (parts || []).map(function(part){
+    var q = (part.q || []).filter(function(x){ return !!set[x.n]; });
+    return {p: part.p, en: part.en, ar: part.ar, q: q};
+  }).filter(function(part){ return part.q.length; });
+}
+function scopedId(id){ return (ONLY_ASMAA && id && ASMAA_ALLOW[id]) ? (id + '__asmaa') : id; }
+
 /* ---------------- server-side progress ---------------- */
 const DEVICE_KEY = 'quiz_device';
 const DEVICE = (function(){
@@ -727,17 +756,17 @@ try{
 function getBest(){
   try{ return JSON.parse(localStorage.getItem(BEST_KEY) || '{}'); }catch(e){ return {}; }
 }
-function bestOf(id){ return getBest()[id] || null; }
+function bestOf(id){ return getBest()[scopedId(id)] || null; }
 function saveBest(id, correct, total){
   if(!id || !total) return null;
   const all = getBest();
   const pct = Math.round(correct / total * 100);
-  const prev = all[id];
+  const prev = all[scopedId(id)];
   const better = !prev || pct > prev.pct || (pct === prev.pct && correct > prev.correct);
   if(better){
-    all[id] = {pct:pct, correct:correct, total:total, at:Date.now()};
+    all[scopedId(id)] = {pct:pct, correct:correct, total:total, at:Date.now()};
     try{ localStorage.setItem(BEST_KEY, JSON.stringify(all)); }catch(e){}
-    return all[id];
+    return all[scopedId(id)];
   }
   return prev;
 }
@@ -746,11 +775,11 @@ function saveBest(id, correct, total){
 function getProgAll(){
   try{ return JSON.parse(localStorage.getItem(PROG_KEY) || '{}'); }catch(e){ return {}; }
 }
-function getProg(id){ return id ? (getProgAll()[id] || null) : null; }
+function getProg(id){ return id ? (getProgAll()[scopedId(id)] || null) : null; }
 function saveProg(){
   if(!LEC || state.review || !state.queue.length) return;   // a mistakes run never touches the saved progress
   const all = getProgAll();
-  all[LEC.id] = {
+  all[scopedId(LEC.id)] = {
     part: state.part,
     i: state.i,
     correct: state.correct,
@@ -764,7 +793,7 @@ function saveProg(){
 }
 function clearProg(id){
   const all = getProgAll();
-  delete all[id || (LEC && LEC.id)];
+  delete all[scopedId(id || (LEC && LEC.id))];
   try{ localStorage.setItem(PROG_KEY, JSON.stringify(all)); }catch(e){}
 }
 
@@ -772,24 +801,24 @@ function clearProg(id){
 function getMisAll(){
   try{ return JSON.parse(localStorage.getItem(MIS_KEY) || '{}'); }catch(e){ return {}; }
 }
-function misOf(id){ return (id && getMisAll()[id]) || []; }
+function misOf(id){ return (id && getMisAll()[scopedId(id)]) || []; }
 function saveMis(all){
   try{ localStorage.setItem(MIS_KEY, JSON.stringify(all)); }catch(e){}
 }
 function addMis(id, p, n){
   if(!id) return;
   const all = getMisAll(), k = p + ':' + n;
-  const arr = all[id] || [];
-  if(arr.indexOf(k) < 0){ arr.push(k); all[id] = arr; saveMis(all); }
+  const arr = all[scopedId(id)] || [];
+  if(arr.indexOf(k) < 0){ arr.push(k); all[scopedId(id)] = arr; saveMis(all); }
 }
 function delMis(id, p, n){
   if(!id) return;
   const all = getMisAll(), k = p + ':' + n;
-  const arr = all[id] || [];
+  const arr = all[scopedId(id)] || [];
   const at = arr.indexOf(k);
   if(at < 0) return;
   arr.splice(at, 1);
-  if(arr.length) all[id] = arr; else delete all[id];
+  if(arr.length) all[scopedId(id)] = arr; else delete all[scopedId(id)];
   saveMis(all);
 }
 /* build the review queue from the saved mistakes of the current lecture */
@@ -820,7 +849,7 @@ function boot(){
   fetch('data/subjects.json', {cache:'no-cache'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(m){
-      MANIFEST = m;
+      MANIFEST = asmaaFilterManifest(m);
       var lectures = 0, qs = 0;
       (m.subjects || []).forEach(function(s){ lectures += s.lectures.length; });
       $('homesub').textContent = (m.subjects || []).length + ' مواد · ' + lectures + ' محاضرة';
@@ -943,7 +972,7 @@ function renderSubject(s){
     fetch(l.file, {cache:'no-cache'})
       .then(function(r){ return r.json(); })
       .then(function(d){
-        const parts = Array.isArray(d) ? d : (d.parts || []);
+        const parts = asmaaFilterParts(l.id, Array.isArray(d) ? d : (d.parts || []));
         l.count = countOf(parts);
         if(el) el.textContent = l.count;
         total += l.count;
@@ -1055,7 +1084,7 @@ function loadLecture(s, lec){
   fetch(lec.file, {cache:'no-cache'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(data){
-      PARTS = Array.isArray(data) ? data : (data.parts || []);
+      PARTS = asmaaFilterParts(lec.id, Array.isArray(data) ? data : (data.parts || []));
       DATA = PARTS;
       const total = countOf(PARTS);
       lec.count = total;
