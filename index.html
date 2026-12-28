@@ -1362,8 +1362,12 @@ function clipBlobUrl(name){
     if(!e) return 'audio/q/' + name;
     var pack = e[0];
     if(!APACK.packs[pack]){
-      APACK.packs[pack] = fetch('audio/packs/' + pack, {cache:'force-cache'})
-        .then(function(r){ if(!r.ok) throw new Error('pack'); return r.text(); });
+      var PARTS = {"anemia.txt":3,"cardiology.txt":3,"glomerulonephritis.txt":2,"hemophilia.txt":2,"hemostasis.txt":2,"jaundice.txt":3,"nephrotic.txt":2,"nosocomial.txt":3,"resuscitation.txt":2};
+      var names = PARTS[pack] ? Array.from({length: PARTS[pack]}, function(_, i){ return pack + '.' + (i + 1); }) : [pack];
+      APACK.packs[pack] = Promise.all(names.map(function(n){
+        return fetch('audio/packs/' + n, {cache:'force-cache'})
+          .then(function(r){ if(!r.ok) throw new Error('pack'); return r.text(); });
+      })).then(function(ts){ return ts.join(''); });
     }
     return APACK.packs[pack].then(function(txt){
       var b64 = txt.slice(e[1], e[1] + e[2]);
