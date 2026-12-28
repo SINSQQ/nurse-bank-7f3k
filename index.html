@@ -2063,6 +2063,21 @@ function renderQ(){
   }
 }
 
+/* T/F answer key: data stores letter (A=True, B=False, with q.o options);
+   older data may store 'true'/'false'. Normalize to 'true'/'false'. */
+function tfKey(q){
+  var a = String(q.a == null ? '' : q.a).trim().toLowerCase();
+  if(a === 'true' || a === 'false') return a;
+  var o = (q.o || []).find(function(x){ return String(x[0]).toLowerCase() === a; });
+  if(o){
+    var t = String(o[1] || '').trim().toLowerCase();
+    if(t === 'true' || t === 'false') return t;
+  }
+  if(a === 'a') return 'true';
+  if(a === 'b') return 'false';
+  return a;
+}
+
 function buildAnswerArea(q){
   const area = $('answerArea');
   area.innerHTML = '';
@@ -2121,7 +2136,7 @@ function answerText(q){
     if(o) return q.a + ') ' + o[1] + (o[2] ? ' / ' + o[2] : '');
     return q.a;
   }
-  if(q.t === 'tf') return q.a === 'true' ? 'صح (True)' : 'خطأ (False)';
+  if(q.t === 'tf') return tfKey(q) === 'true' ? 'صح (True)' : 'خطأ (False)';
   return q.a;
 }
 
@@ -2134,7 +2149,7 @@ function answerEn(q){
     const o = q.o.find(function(x){ return x[0] === q.a; });
     return o ? q.a + ') ' + o[1] : q.a;
   }
-  if(q.t === 'tf') return q.a === 'true' ? 'True' : 'False';
+  if(q.t === 'tf') return tfKey(q) === 'true' ? 'True' : 'False';
   return q.a;
 }
 
@@ -2206,7 +2221,7 @@ function showAnswered(q, correct, pick){
   } else if(q.t === 'tf'){
     Array.prototype.forEach.call(area.querySelectorAll('.opt'), function(b){
       b.disabled = true;
-      if((q.a === 'true' && b.dataset.v === 'true') || (q.a === 'false' && b.dataset.v === 'false')) b.classList.add('ok');
+      if(b.dataset.v === tfKey(q)) b.classList.add('ok');
     });
   } else {
     Array.prototype.forEach.call(area.querySelectorAll('input,button'), function(el){ el.disabled = true; });
@@ -2229,11 +2244,11 @@ function answerMcq(btn, key, q){
 function answerTf(btn, val, q){
   if(state.results[state.i]) return;
   Array.prototype.forEach.call(document.querySelectorAll('#answerArea .opt'), function(b){ b.disabled = true; });
-  const ok = (val === q.a);
+  const ok = (val === tfKey(q));
   btn.classList.add(ok ? 'ok' : 'no');
   if(!ok){
     Array.prototype.forEach.call(document.querySelectorAll('#answerArea .opt'), function(b){
-      if((q.a === 'true' && b.dataset.v === 'true') || (q.a === 'false' && b.dataset.v === 'false')) b.classList.add('ok');
+      if(b.dataset.v === tfKey(q)) b.classList.add('ok');
     });
   }
   markAnswer(ok, q, val);
