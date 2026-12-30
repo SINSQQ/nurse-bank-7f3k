@@ -1634,9 +1634,10 @@ function preloadLecturePack(lecId){
   // download after the tap (that loses the user-gesture and Chrome
   // silently blocks playback).
   loadAudioIndex().then(function(idx){
-    var pack=null;
-    for(var k in idx){ if(k.indexOf('pediatrics-'+lecId+'-')===0){ pack=idx[k][0]; break; } }
-    if(pack && !APACK.packs[pack]){
+    var packSet={};
+    for(var k in idx){ if(k.indexOf('pediatrics-'+lecId+'-')===0){ packSet[idx[k][0]]=1; } }
+    Object.keys(packSet).forEach(function(pack){
+    if(!APACK.packs[pack]){
       var PARTS = {"anemia.txt":3,"cardiology.txt":3,"glomerulonephritis.txt":2,"hemophilia.txt":2,"hemostasis.txt":2,"jaundice.txt":3,"nephrotic.txt":2,"nosocomial.txt":3,"resuscitation.txt":2};
       var names = PARTS[pack] ? Array.from({length: PARTS[pack]}, function(_, i){ return pack + '.' + (i + 1); }) : [pack];
       APACK.packs[pack] = Promise.all(names.map(function(n){
@@ -1645,6 +1646,7 @@ function preloadLecturePack(lecId){
       })).then(function(ts){ return ts.join(''); });
       APACK.packs[pack].catch(function(){ delete APACK.packs[pack]; });
     }
+    });
   }).catch(function(){});
 }
 function qClipName(q){
