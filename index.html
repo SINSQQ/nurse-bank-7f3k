@@ -1597,17 +1597,26 @@ function readQuestion(q){
 
 /* static audio packs: base64 opus clips packed per lecture */
 var APACK = { index: null, packs: {}, urls: {} };
-function loadAudioIndex(){
-  if(APACK.index) return APACK.index;
-  APACK.index = fetch('data/audio-index.json', {cache:'force-cache'})
+function loadAudioIndex(force){
+  if(APACK.index && !force) return APACK.index;
+  // Never force-cache the index: new lectures/cards add aliases here
+  // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
+  // has no entry for them, so clips 404 even though they exist.
+  // The versioned URL also bypasses any old force-cached entry.
+  var url = 'data/audio-index.json?v=20261230-asmaa1' + (force ? ('&t=' + Date.now()) : '');
+  APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
   return APACK.index;
 }
-function clipBlobUrl(name){
+function clipBlobUrl(name, retried){
   if(APACK.urls[name]) return Promise.resolve(APACK.urls[name]);
   return loadAudioIndex().then(function(idx){
     var e = idx[name];
+    if(!e && !retried){
+      // Index may predate this clip: refetch it fresh once before giving up.
+      return loadAudioIndex(true).then(function(){ return clipBlobUrl(name, true); });
+    }
     if(!e) return 'audio/q/' + name;
     var pack = e[0];
     if(!APACK.packs[pack]){
@@ -1636,7 +1645,27 @@ function preloadLecturePack(lecId){
   loadAudioIndex().then(function(idx){
     var packSet={};
     for(var k in idx){ if(k.indexOf('pediatrics-'+lecId+'-')===0){ packSet[idx[k][0]]=1; } }
-    Object.keys(packSet).forEach(function(pack){
+    // Composite cards (asmaa-bank) span several lectures' packs.
+    // Preloading all of them (~44 MB) starves the pack actually needed
+    // first, so warm only the current question's pack (or part 1's);
+    // other packs load on demand in clipBlobUrl when their part starts.
+    var packs = Object.keys(packSet);
+    if(packs.length > 1){
+      var want = null;
+      var item = (typeof state !== 'undefined' && state.queue) ? state.queue[state.i] : null;
+      if(item && item.q && typeof LEC !== 'undefined' && LEC && LEC.id === lecId){
+        var cur = idx['pediatrics-' + lecId + '-' + item.p + '-' + item.q.n + '-q.mp3'];
+        if(cur) want = cur[0];
+      }
+      if(!want){
+        var first = Object.keys(idx).filter(function(k){
+          return k.indexOf('pediatrics-' + lecId + '-1-') === 0;
+        }).sort()[0];
+        if(first) want = idx[first][0];
+      }
+      packs = want ? [want] : packs.slice(0, 1);
+    }
+    packs.forEach(function(pack){
     if(!APACK.packs[pack]){
       var PARTS = {"anemia.txt":3,"cardiology.txt":3,"glomerulonephritis.txt":2,"hemophilia.txt":2,"hemostasis.txt":2,"jaundice.txt":3,"nephrotic.txt":2,"nosocomial.txt":3,"resuscitation.txt":2};
       var names = PARTS[pack] ? Array.from({length: PARTS[pack]}, function(_, i){ return pack + '.' + (i + 1); }) : [pack];
@@ -2304,6 +2333,8 @@ function renderQ(){
   applyVoiceBtn();
   buildAnswerArea(q);
   paintVoiceMark();
+  // Warm this question's pack now (composite cards switch packs per part).
+  if(typeof LEC !== 'undefined' && LEC && LEC.id) preloadLecturePack(LEC.id);
   if(done) showAnswered(q, done.ok, done.pick);
   saveProg();
   if(state.voice && !done){
