@@ -109,6 +109,11 @@ h1 .h1en{display:block;font-size:.86em;font-weight:700;opacity:.95;margin-top:2p
   font-variant-numeric:tabular-nums;
 }
 .row .chev{flex:0 0 auto;color:var(--txt3);font-size:1rem;transform:scaleX(-1)}
+.grouphead{margin:18px 2px 10px;padding:12px 14px;border-radius:14px;background:var(--glass-2)}
+.grouphead:first-child{margin-top:2px}
+.grouphead b{display:block;font-size:1.02rem;font-weight:800}
+.grouphead small{display:block;color:var(--txt3);font-size:.76rem;margin-top:2px;direction:ltr;text-align:right}
+.grouphead .gcount{color:rgba(255,255,255,.66);font-size:.8rem;margin-top:4px;direction:rtl;text-align:right}
 
 .subj{
   display:flex;align-items:center;gap:14px;width:100%;
@@ -1001,6 +1006,125 @@ function backfillPartProgress(lec, parts){
   try{ localStorage.setItem(PARTPROG_BACKFILL_KEY, JSON.stringify(flags)); }catch(e){}
 }
 
+/* ---- 4-parts restructure (2026-12-31): progress migration for split cards ---- */
+const SPLIT_MAP = {"doctor-bank":{"2:13":["doctor-bank-g1",1],"2:14":["doctor-bank-g1",1],"2:15":["doctor-bank-g1",1],"2:16":["doctor-bank-g1",1],"2:17":["doctor-bank-g1",1],"2:18":["doctor-bank-g1",1],"2:19":["doctor-bank-g1",1],"2:20":["doctor-bank-g1",1],"2:21":["doctor-bank-g1",1],"3:22":["doctor-bank-g1",1],"3:23":["doctor-bank-g1",1],"3:24":["doctor-bank-g1",1],"3:25":["doctor-bank-g1",1],"3:26":["doctor-bank-g1",1],"3:27":["doctor-bank-g1",1],"3:28":["doctor-bank-g1",1],"3:29":["doctor-bank-g1",1],"3:30":["doctor-bank-g1",1],"3:31":["doctor-bank-g1",1],"4:32":["doctor-bank-g1",1],"4:33":["doctor-bank-g1",2],"4:34":["doctor-bank-g1",2],"4:40":["doctor-bank-g1",2],"4:41":["doctor-bank-g1",2],"1:1":["doctor-bank-g3",1],"1:2":["doctor-bank-g3",1],"1:3":["doctor-bank-g3",1],"1:4":["doctor-bank-g3",1],"1:5":["doctor-bank-g3",1],"1:6":["doctor-bank-g3",1],"1:7":["doctor-bank-g3",1],"1:8":["doctor-bank-g3",1],"1:9":["doctor-bank-g3",1],"1:11":["doctor-bank-g3",1],"2:12":["doctor-bank-g3",1],"4:35":["doctor-bank-g3",1],"4:36":["doctor-bank-g3",1],"4:37":["doctor-bank-g3",1],"4:38":["doctor-bank-g3",1],"1:10":["doctor-bank-g4",1],"4:39":["doctor-bank-g4",1]},"book-type1":{"1:2":["book-type1-g1",1],"1:3":["book-type1-g1",1],"1:4":["book-type1-g1",1],"1:5":["book-type1-g1",1],"1:6":["book-type1-g1",1],"1:7":["book-type1-g1",1],"1:8":["book-type1-g1",1],"1:9":["book-type1-g1",1],"1:10":["book-type1-g1",1],"1:11":["book-type1-g1",1],"1:12":["book-type1-g1",1],"1:13":["book-type1-g1",1],"1:14":["book-type1-g1",1],"1:15":["book-type1-g1",1],"1:16":["book-type1-g1",1],"1:17":["book-type1-g1",1],"1:18":["book-type1-g1",1],"1:19":["book-type1-g1",1],"1:20":["book-type1-g2",1],"2:21":["book-type1-g2",1],"2:22":["book-type1-g2",1],"2:23":["book-type1-g2",1],"2:24":["book-type1-g2",1],"2:25":["book-type1-g2",1],"2:26":["book-type1-g2",1],"2:27":["book-type1-g2",1],"2:36":["book-type1-g2",1],"2:37":["book-type1-g2",1],"2:28":["book-type1-g3",1],"2:29":["book-type1-g3",1],"2:30":["book-type1-g3",1],"2:31":["book-type1-g3",1],"2:32":["book-type1-g3",1],"2:33":["book-type1-g3",1],"2:34":["book-type1-g3",1],"2:35":["book-type1-g3",1],"2:38":["book-type1-g3",1],"2:39":["book-type1-g3",1],"2:40":["book-type1-g3",1],"3:41":["book-type1-g3",1],"1:1":["book-type1-g4",1],"3:42":["book-type1-g4",1]},"book-matching":{"1:14":["book-matching-g1",1],"1:15":["book-matching-g1",1],"1:16":["book-matching-g1",1],"1:17":["book-matching-g1",1],"1:18":["book-matching-g1",1],"1:19":["book-matching-g1",1],"1:20":["book-matching-g1",1],"2:21":["book-matching-g1",1],"2:22":["book-matching-g2",1],"2:25":["book-matching-g2",1],"2:26":["book-matching-g2",1],"1:1":["book-matching-g3",1],"1:2":["book-matching-g3",1],"1:3":["book-matching-g3",1],"1:5":["book-matching-g3",1],"2:23":["book-matching-g3",1],"2:27":["book-matching-g3",1],"1:4":["book-matching-g4",1],"1:6":["book-matching-g4",1],"1:7":["book-matching-g4",1],"1:8":["book-matching-g4",1],"1:9":["book-matching-g4",1],"1:10":["book-matching-g4",1],"1:11":["book-matching-g4",1],"1:12":["book-matching-g4",1],"1:13":["book-matching-g4",1],"2:24":["book-matching-g4",1]},"book-points":{"1:1":["book-points-g1",1],"1:2":["book-points-g1",1],"1:3":["book-points-g1",1],"1:4":["book-points-g1",1],"1:5":["book-points-g1",1],"1:6":["book-points-g1",1],"1:7":["book-points-g1",1],"1:8":["book-points-g1",1],"1:9":["book-points-g1",1],"1:10":["book-points-g1",1],"1:11":["book-points-g1",1],"1:12":["book-points-g1",1],"1:13":["book-points-g1",1],"1:14":["book-points-g1",1],"1:15":["book-points-g1",1],"1:16":["book-points-g1",1],"1:17":["book-points-g1",1],"1:18":["book-points-g1",1],"1:19":["book-points-g1",1],"1:20":["book-points-g1",1],"2:21":["book-points-g1",2],"2:22":["book-points-g1",2],"2:23":["book-points-g1",2],"2:24":["book-points-g1",2],"2:25":["book-points-g1",2],"2:26":["book-points-g1",2],"2:27":["book-points-g1",2],"2:28":["book-points-g1",2],"2:29":["book-points-g1",2],"2:30":["book-points-g1",2],"2:31":["book-points-g1",2],"2:32":["book-points-g1",2],"2:33":["book-points-g1",2],"2:34":["book-points-g1",2],"2:35":["book-points-g1",2],"2:36":["book-points-g1",2],"2:37":["book-points-g1",2],"2:38":["book-points-g1",2],"2:39":["book-points-g1",2],"2:40":["book-points-g2",1],"3:41":["book-points-g2",1],"3:42":["book-points-g2",1],"3:43":["book-points-g2",1],"3:44":["book-points-g2",1],"3:45":["book-points-g2",1],"3:46":["book-points-g2",1],"3:47":["book-points-g2",1],"3:48":["book-points-g2",1],"3:49":["book-points-g2",1],"3:50":["book-points-g2",1],"3:51":["book-points-g2",1],"3:52":["book-points-g2",1],"3:53":["book-points-g2",1],"3:54":["book-points-g2",1],"3:55":["book-points-g2",1],"3:56":["book-points-g2",1],"3:57":["book-points-g2",1],"3:58":["book-points-g2",1],"3:59":["book-points-g2",1],"3:60":["book-points-g2",2],"4:61":["book-points-g3",1],"4:62":["book-points-g3",1],"4:63":["book-points-g3",1],"4:64":["book-points-g3",1],"4:65":["book-points-g3",1],"4:66":["book-points-g3",1],"4:67":["book-points-g3",1],"4:68":["book-points-g3",1],"4:69":["book-points-g3",1],"4:70":["book-points-g3",1],"4:71":["book-points-g4",1],"4:72":["book-points-g4",1],"4:73":["book-points-g4",1],"4:74":["book-points-g4",1],"4:75":["book-points-g4",1],"4:76":["book-points-g4",1],"4:77":["book-points-g4",1],"4:78":["book-points-g4",1],"4:79":["book-points-g4",1],"4:80":["book-points-g4",1],"5:81":["book-points-g4",1],"5:82":["book-points-g4",1],"5:83":["book-points-g4",1],"5:84":["book-points-g4",1],"5:85":["book-points-g4",1],"5:86":["book-points-g4",1],"5:87":["book-points-g4",1]},"arten-book-short":{"1:1":["arten-book-short-g3",1],"1:2":["arten-book-short-g4",1],"1:3":["arten-book-short-g4",1]},"wr-11":{"1:10":["wr-11-g2",1],"1:18":["wr-11-g2",1],"1:19":["wr-11-g2",1],"1:1":["wr-11-g3",1],"1:2":["wr-11-g3",1],"1:3":["wr-11-g3",1],"1:4":["wr-11-g3",1],"1:5":["wr-11-g3",1],"1:6":["wr-11-g3",1],"1:7":["wr-11-g3",1],"1:8":["wr-11-g3",1],"1:9":["wr-11-g3",1],"1:11":["wr-11-g3",1],"1:12":["wr-11-g3",1],"1:13":["wr-11-g3",1],"1:14":["wr-11-g3",1],"1:15":["wr-11-g3",1],"1:16":["wr-11-g3",1],"1:17":["wr-11-g3",1],"1:20":["wr-11-g3",1],"2:21":["wr-11-g3",1],"2:22":["wr-11-g3",1],"2:23":["wr-11-g3",1],"2:24":["wr-11-g3",2]},"arten-pih":{"1:2":["arten-pih-g2",1],"1:3":["arten-pih-g2",1],"1:4":["arten-pih-g2",1],"1:5":["arten-pih-g2",1],"1:6":["arten-pih-g2",1],"1:1":["arten-pih-g3",1],"1:7":["arten-pih-g3",1],"1:8":["arten-pih-g3",1],"1:9":["arten-pih-g3",1],"1:10":["arten-pih-g3",1],"1:11":["arten-pih-g3",1],"1:12":["arten-pih-g3",1],"1:13":["arten-pih-g3",1],"1:14":["arten-pih-g3",1],"1:15":["arten-pih-g3",1],"1:16":["arten-pih-g3",1]},"ahmed-s16":{"1:2":["ahmed-s16-g2",1],"1:1":["ahmed-s16-g3",1],"1:3":["ahmed-s16-g3",1],"1:4":["ahmed-s16-g3",1],"1:5":["ahmed-s16-g3",1],"1:6":["ahmed-s16-g3",1],"1:7":["ahmed-s16-g3",1]}};
+const SPLIT_OLD_TOTALS = {"doctor-bank": 41, "book-type1": 42, "book-matching": 27, "book-points": 87, "arten-book-short": 3, "wr-11": 24, "arten-pih": 16, "ahmed-s16": 7};
+
+function migrate4Parts(){
+  try{
+    if(localStorage.getItem('quiz_4parts_v1') === '1') return;
+    const mis = getMisAll(), marks = getVoiceMarks();
+    const progAll = getProgAll(), partAll = getPartProgAll(), bestAll = getBest();
+    Object.keys(SPLIT_MAP).forEach(function(oldId){
+      const map = SPLIT_MAP[oldId];
+      const answered = {}, correctSet = {}, wrongSet = {};
+      const prog = progAll[oldId];
+      if(prog && prog.order){
+        prog.order.forEach(function(pair, idx){
+          const r = prog.results && prog.results[idx];
+          if(r){ answered[pair[0] + ':' + pair[1]] = 1; if(r.ok) correctSet[pair[0] + ':' + pair[1]] = 1; }
+        });
+      }
+      (mis[oldId] || []).forEach(function(k){ answered[k] = 1; wrongSet[k] = 1; });
+      Object.keys(marks).forEach(function(k){
+        const b = k.split('|');
+        if(b.length === 4 && b[1] === oldId) answered[b[2] + ':' + b[3]] = 1;
+      });
+      const finishedParts = {};
+      const pp = partAll[oldId] || {};
+      Object.keys(pp).forEach(function(p){
+        if(pp[p] && pp[p].total && pp[p].answered >= pp[p].total) finishedParts[p] = 1;
+      });
+      /* mistakes -> new lecture ids */
+      (mis[oldId] || []).forEach(function(k){
+        const dest = map[k]; if(!dest) return;
+        const n = k.split(':')[1], nk = dest[1] + ':' + n;
+        if(!mis[dest[0]]) mis[dest[0]] = [];
+        if(mis[dest[0]].indexOf(nk) < 0) mis[dest[0]].push(nk);
+      });
+      delete mis[oldId];
+      /* voice marks */
+      Object.keys(marks).forEach(function(k){
+        const b = k.split('|');
+        if(b.length === 4 && b[1] === oldId){
+          const dest = map[b[2] + ':' + b[3]];
+          if(dest) marks[[b[0], dest[0], dest[1], b[3]].join('|')] = 1;
+          delete marks[k];
+        }
+      });
+      /* per-part answered counts for the new sub-parts */
+      const counts = {};
+      Object.keys(map).forEach(function(k){
+        const dest = map[k], oldP = k.split(':')[0];
+        const key = dest[0] + '|' + dest[1];
+        if(!counts[key]) counts[key] = {answered:0, correct:0, total:0};
+        counts[key].total++;
+        if(answered[k] || finishedParts[oldP]){
+          counts[key].answered++;
+          if(correctSet[k] || (finishedParts[oldP] && !wrongSet[k])) counts[key].correct++;
+        }
+      });
+      Object.keys(counts).forEach(function(key){
+        const c = counts[key]; if(!c.answered) return;
+        const b = key.split('|');
+        if(!partAll[b[0]]) partAll[b[0]] = {};
+        const prev = partAll[b[0]][b[1]] || {};
+        partAll[b[0]][b[1]] = {
+          answered: Math.max(prev.answered || 0, c.answered),
+          correct: Math.max(prev.correct || 0, Math.min(c.correct, c.answered)),
+          total: Math.max(prev.total || 0, c.total),
+          at: Date.now()
+        };
+      });
+      delete partAll[oldId];
+      /* resume: keep only if the whole saved queue lands in one new card */
+      if(prog && prog.order && prog.order.length){
+        const dests = {};
+        let ok = true;
+        prog.order.forEach(function(pair){
+          const dest = map[pair[0] + ':' + pair[1]];
+          if(!dest){ ok = false; return; }
+          dests[dest[0]] = 1;
+        });
+        const destIds = Object.keys(dests);
+        if(ok && destIds.length === 1){
+          const np = JSON.parse(JSON.stringify(prog));
+          np.order = prog.order.map(function(pair){
+            return [map[pair[0] + ':' + pair[1]][1], pair[1]];
+          });
+          if(np.part !== 'all'){
+            const parts = {};
+            np.order.forEach(function(pair){ parts[pair[0]] = 1; });
+            const pk = Object.keys(parts);
+            np.part = pk.length === 1 ? +pk[0] : 'all';
+          }
+          np.perPart = {};
+          progAll[destIds[0]] = np;
+        }
+      }
+      delete progAll[oldId];
+      /* best score: only when it covered the whole old card */
+      const best = bestAll[oldId];
+      if(best && best.total >= (SPLIT_OLD_TOTALS[oldId] || 0)){
+        const pieceTotals = {};
+        Object.keys(map).forEach(function(k){ pieceTotals[map[k][0]] = (pieceTotals[map[k][0]] || 0) + 1; });
+        Object.keys(pieceTotals).forEach(function(nid){
+          const t = pieceTotals[nid];
+          const c = Math.round((best.correct || 0) * t / best.total);
+          if(!bestAll[nid]) bestAll[nid] = {pct: best.pct, correct: c, total: t, at: best.at || Date.now()};
+        });
+      }
+      delete bestAll[oldId];
+    });
+    localStorage.setItem(MIS_KEY, JSON.stringify(mis));
+    localStorage.setItem(VOICE_MARK_KEY, JSON.stringify(marks));
+    localStorage.setItem(PROG_KEY, JSON.stringify(progAll));
+    localStorage.setItem(PARTPROG_KEY, JSON.stringify(partAll));
+    localStorage.setItem(BEST_KEY, JSON.stringify(bestAll));
+    localStorage.setItem('quiz_4parts_v1', '1');
+  }catch(e){ console.error('4parts migration', e); }
+}
+
 /* ---------------- mistakes (wrong answers, one list per lecture) ---------------- */
 function getMisAll(){
   try{ return JSON.parse(localStorage.getItem(MIS_KEY) || '{}'); }catch(e){ return {}; }
@@ -1050,13 +1174,14 @@ function show(which){
 
 /* ---------------- manifest / routing ---------------- */
 function boot(){
+  migrate4Parts();
   fetch('data/subjects.json', {cache:'no-cache'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(m){
       MANIFEST = asmaaFilterManifest(m);
       var lectures = 0, qs = 0;
-      (m.subjects || []).forEach(function(s){ lectures += s.lectures.length; });
-      $('homesub').textContent = (m.subjects || []).length + ' مواد · ' + lectures + ' محاضرة';
+      (m.subjects || []).forEach(function(s){ lectures += s.lectures.length; qs += (s.lectures || []).reduce(function(a,l){ return a + (l.count || 0); }, 0); });
+      $('homesub').textContent = qs ? (qs + ' سؤال في 4 أجزاء حسب ترتيب الكتاب') : ((m.subjects || []).length + ' مواد · ' + lectures + ' محاضرة');
       renderHome();
       route();
     })
@@ -1073,9 +1198,10 @@ function renderHome(){
     const b = document.createElement('button');
     b.className = 'subj';
     const n = s.lectures.length;
+    const grouped = s.groups && s.groups.length;
     b.innerHTML = '<div class="ic">' + esc(s.icon || '📘') + '</div>' +
       '<div class="t"><b>' + esc(s.ar) + '</b><small>' + esc(s.en) + '</small></div>' +
-      '<div class="meta"><b>' + n + '</b>' + (n === 1 ? 'محاضرة' : 'محاضرات') + '</div>';
+      '<div class="meta"><b>' + (grouped ? s.groups.length : n) + '</b>' + (grouped ? 'أجزاء' : (n === 1 ? 'محاضرة' : 'محاضرات')) + '</div>';
     b.onclick = function(){ location.hash = '#/' + s.id; };
     box.appendChild(b);
   });
@@ -1113,7 +1239,7 @@ function renderSubject(s){
   SUBJECT = s;
   $('subjTitle').textContent = s.en;
   $('subjH1').textContent = s.ar;
-  $('subjSub').textContent = s.lectures.length ? 'اختار المحاضرة' : 'لسه مفيش محاضرات هنا';
+  $('subjSub').textContent = s.lectures.length ? ((s.groups && s.groups.length) ? 'الموقع مترتب على 4 أجزاء حسب ترتيب الكتاب — اختار الكارت' : 'اختار المحاضرة') : 'لسه مفيش محاضرات هنا';
   const box = $('lecList');
   box.innerHTML = '';
   $('subjCount').textContent = s.lectures.length ? '…' : '0';
@@ -1150,7 +1276,7 @@ function renderSubject(s){
     fb2.onclick = function(){ location.hash = '#/' + s.id + '/full'; };
     box.appendChild(fb2);
   }
-  s.lectures.forEach(function(l){
+  const mkRow = function(l){
     const b = document.createElement('button');
     b.className = 'row';
     b.innerHTML = '<div class="t"><b>' + esc(l.ar) + '</b><small>' + esc(l.en) + '</small>' +
@@ -1159,7 +1285,22 @@ function renderSubject(s){
       '<div class="chev">›</div>';
     b.onclick = function(){ location.hash = '#/' + s.id + '/' + l.id; };
     box.appendChild(b);
-  });
+  };
+  if(s.groups && s.groups.length){
+    const byId = {};
+    s.lectures.forEach(function(l){ byId[l.id] = l; });
+    s.groups.forEach(function(g){
+      const head = document.createElement('div');
+      head.className = 'grouphead';
+      const gtotal = (g.lectures || []).reduce(function(a, id){ return a + ((byId[id] && byId[id].count) || 0); }, 0);
+      head.innerHTML = '<b>' + esc(g.ar) + '</b><small>' + esc(g.en) + '</small>' +
+        '<div class="gcount">' + gtotal + ' سؤال · ' + (g.lectures || []).length + ' كارت</div>';
+      box.appendChild(head);
+      (g.lectures || []).forEach(function(id){ if(byId[id]) mkRow(byId[id]); });
+    });
+  } else {
+    s.lectures.forEach(mkRow);
+  }
   show('subject');
   loadSubjectProgress(s);
   if(!s.lectures.length) return;
@@ -1603,7 +1744,7 @@ function loadAudioIndex(force){
   // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
   // has no entry for them, so clips 404 even though they exist.
   // The versioned URL also bypasses any old force-cached entry.
-  var url = 'data/audio-index.json?v=20261231-obgyn2' + (force ? ('&t=' + Date.now()) : '');
+  var url = 'data/audio-index.json?v=20261231-obgyn3' + (force ? ('&t=' + Date.now()) : '');
   APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
