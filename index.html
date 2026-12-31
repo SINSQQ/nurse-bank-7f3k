@@ -1603,7 +1603,7 @@ function loadAudioIndex(force){
   // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
   // has no entry for them, so clips 404 even though they exist.
   // The versioned URL also bypasses any old force-cached entry.
-  var url = 'data/audio-index.json?v=20261230-asmaa1' + (force ? ('&t=' + Date.now()) : '');
+  var url = 'data/audio-index.json?v=20261231-obgyn1' + (force ? ('&t=' + Date.now()) : '');
   APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
@@ -1643,8 +1643,9 @@ function preloadLecturePack(lecId){
   // download after the tap (that loses the user-gesture and Chrome
   // silently blocks playback).
   loadAudioIndex().then(function(idx){
+    var subjId = (typeof SUBJECT !== 'undefined' && SUBJECT) ? SUBJECT.id : 'obgyn';
     var packSet={};
-    for(var k in idx){ if(k.indexOf('pediatrics-'+lecId+'-')===0){ packSet[idx[k][0]]=1; } }
+    for(var k in idx){ if(k.indexOf(subjId+'-'+lecId+'-')===0){ packSet[idx[k][0]]=1; } }
     // Composite cards (asmaa-bank) span several lectures' packs.
     // Preloading all of them (~44 MB) starves the pack actually needed
     // first, so warm only the current question's pack (or part 1's);
@@ -1654,12 +1655,12 @@ function preloadLecturePack(lecId){
       var want = null;
       var item = (typeof state !== 'undefined' && state.queue) ? state.queue[state.i] : null;
       if(item && item.q && typeof LEC !== 'undefined' && LEC && LEC.id === lecId){
-        var cur = idx['pediatrics-' + lecId + '-' + item.p + '-' + item.q.n + '-q.mp3'];
+        var cur = idx[subjId + '-' + lecId + '-' + item.p + '-' + item.q.n + '-q.mp3'];
         if(cur) want = cur[0];
       }
       if(!want){
         var first = Object.keys(idx).filter(function(k){
-          return k.indexOf('pediatrics-' + lecId + '-1-') === 0;
+          return k.indexOf(subjId + '-' + lecId + '-1-') === 0;
         }).sort()[0];
         if(first) want = idx[first][0];
       }
