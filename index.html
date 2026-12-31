@@ -1125,6 +1125,8 @@ function migrate4Parts(){
   }catch(e){ console.error('4parts migration', e); }
 }
 
+window.__migrate4Parts = migrate4Parts;
+
 /* ---------------- mistakes (wrong answers, one list per lecture) ---------------- */
 function getMisAll(){
   try{ return JSON.parse(localStorage.getItem(MIS_KEY) || '{}'); }catch(e){ return {}; }
@@ -3543,7 +3545,7 @@ syncFsBtn();
 <script>
 /* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
 (function(){
-  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_partprog_backfill_v1','quiz_full_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
+  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_partprog_backfill_v1','quiz_full_v1','quiz_4parts_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
   function collect(){var o={v:2,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
   function b64url(bytes){var bin='';bytes.forEach(function(b){bin+=String.fromCharCode(b);});return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function unb64(c){c=c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';var bin=atob(c),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
@@ -3579,16 +3581,53 @@ syncFsBtn();
       var s={},res=[];a.concat(b).forEach(function(x){var k=JSON.stringify(x);if(!s[k]){s[k]=1;res.push(x);}});return res;
     }
     if(a&&b&&typeof a==='object'&&typeof b==='object'){var o={};Object.keys(a).concat(Object.keys(b)).forEach(function(k){o[k]=(k in a&&k in b)?merge(a[k],b[k]):(k in a?a[k]:b[k]);});return o;}
-    return b;
+    return a;
   }
+  function answeredCount(prog){return prog&&prog.results?prog.results.filter(Boolean).length:0;}
   function apply(o){
     if(!o||!o.d)throw new Error('bad');
     Object.keys(o.d).forEach(function(k){
       if(KEYS.indexOf(k)<0)return;
       var cur=localStorage.getItem(k);
-      try{var a=JSON.parse(cur),b=JSON.parse(o.d[k]);localStorage.setItem(k,JSON.stringify(merge(a,b)));}
-      catch(e){localStorage.setItem(k,o.d[k]);}
+      if(cur==null){localStorage.setItem(k,o.d[k]);return;}
+      try{
+        var a=JSON.parse(cur),b=JSON.parse(o.d[k]),out;
+        if(k==='quiz_prog_v1'&&a&&b&&typeof a==='object'&&typeof b==='object'){
+          /* per lecture keep the run with more answers (tie: newer); deep
+             merge would union the order arrays and corrupt the queue */
+          out={};
+          Object.keys(a).concat(Object.keys(b)).forEach(function(id){
+            if(!(id in a)){out[id]=b[id];return;}
+            if(!(id in b)){out[id]=a[id];return;}
+            var ca=answeredCount(a[id]),cb=answeredCount(b[id]);
+            out[id]=cb>ca?b[id]:(ca>cb?a[id]:((b[id].at||0)>(a[id].at||0)?b[id]:a[id]));
+          });
+        }else if(k==='quiz_best_v1'&&a&&b&&typeof a==='object'&&typeof b==='object'){
+          out={};
+          Object.keys(a).concat(Object.keys(b)).forEach(function(id){
+            if(!(id in a)){out[id]=b[id];return;}
+            if(!(id in b)){out[id]=a[id];return;}
+            out[id]=(b[id].pct>a[id].pct||(b[id].pct===a[id].pct&&b[id].correct>a[id].correct))?b[id]:a[id];
+          });
+        }else if(k==='quiz_full_v1'&&a&&b&&typeof a==='object'&&typeof b==='object'){
+          out=(b.last||0)>(a.last||0)?b:a;
+        }else{
+          out=merge(a,b);
+        }
+        localStorage.setItem(k,JSON.stringify(out));
+      }catch(e){/* keep local on any parse problem: never lose progress */}
     });
+    /* an old cached version on the other device may send pre-restructure
+       lecture ids; re-run the 4-parts migration so they land correctly */
+    try{
+      var OLD=['doctor-bank','book-type1','book-matching','book-points','arten-book-short','wr-11','arten-pih','ahmed-s16'];
+      var probe=JSON.parse(localStorage.getItem('quiz_partprog_v1')||'{}');
+      var probe2=JSON.parse(localStorage.getItem('quiz_mistakes_v1')||'{}');
+      if(OLD.some(function(id){return id in probe||id in probe2;})&&typeof window.__migrate4Parts==='function'){
+        localStorage.removeItem('quiz_4parts_v1');
+        window.__migrate4Parts();
+      }
+    }catch(e){}
   }
   function msg(t){var e=document.getElementById('syncMsg');if(e)e.textContent=t;}
   async function importCode(code){
@@ -3611,42 +3650,183 @@ syncFsBtn();
       importCode(v).catch(function(){msg('الكود ناقص أو مش سليم، اتأكد إنك نسخته كله');});
     };
   });
-  /* ---- Automatic sync: secret code once per device, then auto push/pull.
-     Pointer object (restful-api.dev, CORS *) holds only a paste key;
-     compressed progress lives on pastes.dev. Manual link stays as fallback. ---- */
+  /* ---- Automatic sync v2 (2026-12-31): INSTANT via MQTT live push,
+     durable fallback via pastes.dev + restful-api.dev pointer.
+     Why: restful-api.dev free tier allows only 50 requests/24h per IP, so
+     the old 45s pull + 30s push burned the quota in <30 min and sync died
+     silently (405). Now: MQTT (public brokers, retained where supported)
+     delivers each answer to the other device in <1s while both are open;
+     the paste+pointer path is throttled (pull on open/focus, push at most
+     every 5 min and on hide) purely as offline catch-up, well under quota.
+     Same secret code as before: it is now also the MQTT topic suffix, so
+     existing codes keep working with no re-entry. Merge is union/max, so
+     progress is never overwritten or lost. ---- */
   var CODE_KEY='quiz_sync_code', META_KEY='quiz_sync_meta';
-  var pushing=false,pulling=false,applyingRemote=false,pushTimer=null,lastHash='';
+  var SRC='d'+Math.random().toString(36).slice(2,10)+Date.now().toString(36);
+  var applyingRemote=false,pushTimer=null,durableTimer=null;
+  var lastSentHash='',lastDurableHash='',lastDurablePush=0,lastDurablePull=0;
+  var durablePushing=false,durablePulling=false,pendingDurable=false;
+  var mqttClients=[],mqttConnected=0,lastSyncAt=0,syncError=false;
   function syncCode(){return (localStorage.getItem(CODE_KEY)||'').trim();}
   function meta(){try{return JSON.parse(localStorage.getItem(META_KEY))||{};}catch(e){return{};}}
   function setMeta(m){try{localStorage.setItem(META_KEY,JSON.stringify(m));}catch(e){}}
   function hashOf(s){var h=0;for(var i=0;i<s.length;i++){h=((h<<5)-h+s.charCodeAt(i))|0;}return String(h)+':'+s.length;}
+  function dataHash(){var o=collect();return hashOf(JSON.stringify(o.d));}
+  function fmtTime(t){var d=new Date(t);function p(n){return (n<10?'0':'')+n;}return p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());}
+  function status(extra){
+    if(!syncCode())return;
+    var base;
+    if(mqttConnected>0)base='المزامنة اللحظية شغالة 🟢';
+    else if(syncError)base='المزامنة واقفة مؤقتًا، بحاول تاني لوحدي 🔴';
+    else base='جاري الاتصال بالمزامنة… 🟡';
+    if(lastSyncAt)base+=' · آخر مزامنة '+fmtTime(lastSyncAt);
+    msg(extra?extra+' — '+base:base);
+  }
   function showCode(){
     var code=syncCode(),el=document.getElementById('syncCodeShow'),btn=document.getElementById('syncAuto'),desc=document.getElementById('syncDesc');
     if(el&&code){el.hidden=false;el.textContent=code;}
     if(btn&&code)btn.innerHTML='<b>نسخ كود المزامنة</b>';
-    if(desc&&code)desc.textContent='المزامنة التلقائية شغالة ✅ اكتب الكود ده مرة واحدة على الجهاز التاني من «عندي كود مزامنة»، وبعدها التقدم هيتزامن لوحده.';
+    if(desc&&code)desc.textContent='المزامنة اللحظية شغالة ✅ اكتب الكود ده مرة واحدة على الجهاز التاني من «عندي كود مزامنة»، وبعدها كل إجابة هتوصل للجهاز التاني في ثانية.';
   }
-  async function pushNow(){
-    var code=syncCode();if(!code||pushing||applyingRemote)return;
-    var payload=await enc2(collect()),h=hashOf(payload);
-    if(h===lastHash)return;
-    pushing=true;
+  function refreshUI(){
     try{
-      var r=await fetch('https://api.pastes.dev/post',{method:'POST',headers:{'Content-Type':'text/plain'},body:payload});
+      var seg=location.hash.replace(/^#\/?/,'').split('/').filter(Boolean);
+      if(seg.length<=1){if(typeof route==='function')route();}
+      else if(seg.length===2&&['numbers','terms','full','exam'].indexOf(seg[1])<0){
+        if(typeof renderLecture==='function'&&typeof PARTS!=='undefined'&&PARTS.length){
+          renderLecture();
+          if(typeof renderResume==='function'&&typeof getProg==='function'&&typeof LEC!=='undefined'&&LEC)renderResume(getProg(LEC.id));
+        }
+      }
+      /* inside a quiz: never re-render under his finger; storage is merged */
+    }catch(e){}
+  }
+  async function applyRemote(payload,fromMqtt){
+    var before=dataHash();
+    applyingRemote=true;
+    try{apply(await dec2(payload));}finally{applyingRemote=false;}
+    var after=dataHash();
+    lastSyncAt=Date.now();syncError=false;
+    if(after!==before){
+      refreshUI();
+      status('وصل تقدمك من الجهاز التاني ✅');
+      /* union may now be richer than what we received: send it back so
+         both devices converge on the merged state */
+      schedulePush(1200);
+    }else status();
+    return after!==before;
+  }
+  /* ---------- MQTT minimal client (3.1.1 over WebSocket) ---------- */
+  var BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt','wss://mqtt.eclipseprojects.io:443/mqtt'];
+  function encLen(n){var o=[];do{var b=n%128;n=Math.floor(n/128);if(n>0)b|=0x80;o.push(b);}while(n>0);return o;}
+  function encStr(s){var b=new TextEncoder().encode(s);var o=[b.length>>8,b.length&255];b.forEach(function(x){o.push(x);});return o;}
+  function pkt(type,body){return new Uint8Array([type].concat(encLen(body.length),body));}
+  function topic(){return 'nurse-bank-sync/v2/'+syncCode();}
+  function mqttConnect(url){
+    var code=syncCode();if(!code)return;
+    var c={url:url,ws:null,ready:false,backoff:2000,ping:null,dead:false};
+    mqttClients.push(c);
+    function open(){
+      if(c.dead||syncCode()!==code)return;
+      var ws;
+      try{ws=new WebSocket(url,'mqtt');}catch(e){retry();return;}
+      c.ws=ws;ws.binaryType='arraybuffer';
+      var connTimer=setTimeout(function(){try{ws.close();}catch(e){}},12000);
+      ws.onopen=function(){
+        ws.send(pkt(0x10,encStr('MQTT').concat([4,0x02,0,60],encStr('nurse-'+SRC+'-'+Math.random().toString(36).slice(2,7)))));
+      };
+      ws.onmessage=function(ev){
+        var u=new Uint8Array(ev.data),i=0;
+        while(i<u.length){
+          var type=u[i]>>4,flags=u[i],len=0,mult=1,j=i+1;
+          while(j<u.length){var b=u[j++];len+=(b&127)*mult;mult*=128;if(!(b&128))break;}
+          var body=u.slice(j,j+len);
+          if(type===2){ /* CONNACK */
+            clearTimeout(connTimer);
+            if(body[1]!==0){try{ws.close();}catch(e){}return;}
+            c.ready=true;c.backoff=2000;mqttConnected++;
+            ws.send(pkt(0x82,[0,1].concat(encStr(topic()),[1])));
+            clearInterval(c.ping);
+            c.ping=setInterval(function(){if(c.ready)try{ws.send(new Uint8Array([0xC0,0]));}catch(e){}},30000);
+            status();
+            mqttPublish(true); /* announce current progress to the other device */
+          }else if(type===3){ /* PUBLISH */
+            var tl=(body[0]<<8)|body[1];
+            var payload=new TextDecoder().decode(body.slice(2+tl));
+            if(payload&&payload.indexOf(SRC)<0)applyRemote(payload,true).catch(function(){});
+          }
+          i=j+len;
+        }
+      };
+      ws.onclose=function(){
+        clearTimeout(connTimer);clearInterval(c.ping);
+        if(c.ready){c.ready=false;mqttConnected=Math.max(0,mqttConnected-1);}
+        status();retry();
+      };
+      ws.onerror=function(){try{ws.close();}catch(e){}};
+    }
+    function retry(){
+      if(c.dead)return;
+      setTimeout(open,c.backoff);
+      c.backoff=Math.min(c.backoff*2,30000);
+    }
+    open();
+    return c;
+  }
+  function mqttStart(){
+    mqttClients.forEach(function(c){c.dead=true;try{c.ws&&c.ws.close();}catch(e){}});
+    mqttClients=[];mqttConnected=0;
+    if(!syncCode())return;
+    BROKERS.forEach(mqttConnect);
+    status();
+  }
+  async function mqttPublish(force){
+    if(!syncCode()||applyingRemote)return false;
+    var h=dataHash();
+    if(!force&&h===lastSentHash)return false;
+    var o=collect();o.src=SRC;
+    var payload=await enc2(o);
+    var sent=false;
+    mqttClients.forEach(function(c){
+      if(c.ready&&c.ws&&c.ws.readyState===1){
+        try{c.ws.send(pkt(0x31,encStr(topic()).concat(Array.from(new TextEncoder().encode(payload)))));sent=true;}catch(e){}
+      }
+    });
+    if(sent){lastSentHash=h;lastSyncAt=Date.now();syncError=false;status();}
+    return sent;
+  }
+  /* ---------- durable fallback: paste + pointer, throttled ---------- */
+  async function durablePush(force){
+    var code=syncCode();if(!code||applyingRemote)return;
+    if(durablePushing){pendingDurable=true;return;}
+    var h=dataHash();
+    if(h===lastDurableHash)return;
+    if(!force&&Date.now()-lastDurablePush<5*60*1000){
+      clearTimeout(durableTimer);
+      durableTimer=setTimeout(function(){durablePush(true);},5*60*1000-(Date.now()-lastDurablePush));
+      return;
+    }
+    durablePushing=true;
+    try{
+      var o=collect();o.src=SRC;
+      var payload=await enc2(o);
+      var r=await fetch('https://api.pastes.dev/post',{method:'POST',headers:{'Content-Type':'text/plain'},body:payload,keepalive:payload.length<60000});
       if(!r.ok)throw new Error('paste '+r.status);
       var key=(await r.json()).key;if(!key)throw new Error('no key');
       var t=Date.now();
-      var r2=await fetch('https://api.restful-api.dev/objects/'+encodeURIComponent(code),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'nurse-sync',data:{k:key,t:t}})});
+      var r2=await fetch('https://api.restful-api.dev/objects/'+encodeURIComponent(code),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'nurse-sync',data:{k:key,t:t}}),keepalive:true});
       if(!r2.ok)throw new Error('pointer '+r2.status);
-      lastHash=h;var m=meta();m.k=key;m.t=t;setMeta(m);
-      msg('اتزامن تقدمك تلقائيًا ✅');
-    }catch(e){msg('المزامنة التلقائية وقفت مؤقتًا، هحاول تاني لوحدي');}
-    pushing=false;
+      lastDurableHash=h;lastDurablePush=Date.now();
+      var m=meta();m.k=key;m.t=t;setMeta(m);
+      lastSyncAt=Date.now();syncError=false;status();
+    }catch(e){syncError=mqttConnected===0;status();}
+    durablePushing=false;
+    if(pendingDurable){pendingDurable=false;durablePush(false);}
   }
-  function schedulePush(){if(!syncCode()||applyingRemote)return;clearTimeout(pushTimer);pushTimer=setTimeout(pushNow,4000);}
-  async function pullNow(reloadIfChanged){
-    var code=syncCode();if(!code||pulling||pushing)return;
-    pulling=true;
+  async function durablePull(force){
+    var code=syncCode();if(!code||durablePulling)return;
+    if(!force&&Date.now()-lastDurablePull<60*1000)return;
+    durablePulling=true;lastDurablePull=Date.now();
     try{
       var r=await fetch('https://api.restful-api.dev/objects/'+encodeURIComponent(code),{cache:'no-store'});
       if(!r.ok)throw new Error('pointer '+r.status);
@@ -3655,17 +3835,21 @@ syncFsBtn();
         var r2=await fetch('https://api.pastes.dev/'+encodeURIComponent(d.k),{cache:'no-store'});
         if(!r2.ok)throw new Error('paste '+r2.status);
         var payload=(await r2.text()).trim();
-        applyingRemote=true;
-        try{apply(await dec2(payload));}finally{applyingRemote=false;}
+        if(payload.indexOf(SRC)<0)await applyRemote(payload,false);
         m.k=d.k;m.t=d.t||Date.now();setMeta(m);
-        lastHash=hashOf(await enc2(collect()));
-        msg('وصل تقدمك من الجهاز التاني ✅');
-        if(reloadIfChanged)setTimeout(function(){location.reload();},600);
-        else schedulePush();
       }
-    }catch(e){/* silent: retry on next focus/interval */}
-    pulling=false;
+      syncError=false;status();
+    }catch(e){if(mqttConnected===0){syncError=true;status();}}
+    durablePulling=false;
   }
+  /* ---------- scheduling ---------- */
+  function schedulePush(delay){
+    if(!syncCode()||applyingRemote)return;
+    clearTimeout(pushTimer);
+    pushTimer=setTimeout(function(){mqttPublish(false);durablePush(false);},delay==null?700:delay);
+  }
+  function pushNow(){return mqttPublish(true).then(function(){return durablePush(true);});}
+  function pullNow(){return durablePull(true);}
   async function enableAuto(){
     if(syncCode()){
       var code=syncCode();
@@ -3673,30 +3857,41 @@ syncFsBtn();
       else prompt('انسخ كود المزامنة:',code);
       return;
     }
-    msg('بفعّل المزامنة التلقائية...');
+    msg('بفعّل المزامنة اللحظية...');
     try{
       var r=await fetch('https://api.restful-api.dev/objects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'nurse-sync',data:{k:'',t:0}})});
       if(!r.ok)throw new Error('create '+r.status);
       var id=(await r.json()).id;if(!id)throw new Error('no id');
-      localStorage.setItem(CODE_KEY,id);showCode();lastHash='';
-      await pushNow();
-      msg('المزامنة التلقائية اشتغلت ✅ اكتب الكود اللي فوق على الجهاز التاني مرة واحدة بس');
-    }catch(e){msg('معرفتش أفعّل المزامنة دلوقتي، جرّب تاني أو استخدم رابط التقدم');}
+      localStorage.setItem(CODE_KEY,id);showCode();lastSentHash='';lastDurableHash='';
+      mqttStart();
+      await durablePush(true);
+      msg('المزامنة اللحظية اشتغلت ✅ اكتب الكود اللي فوق على الجهاز التاني مرة واحدة بس');
+    }catch(e){
+      /* pointer service down: still give him a code, MQTT alone syncs live */
+      var id2='';var chars='abcdef0123456789';
+      for(var i=0;i<32;i++)id2+=chars[Math.floor(Math.random()*16)];
+      localStorage.setItem(CODE_KEY,id2);showCode();mqttStart();
+      msg('المزامنة اللحظية اشتغلت ✅ اكتب الكود اللي فوق على الجهاز التاني مرة واحدة بس');
+    }
   }
   async function enterCode(){
     var v=prompt('اكتب كود المزامنة اللي ظهر على الجهاز التاني:');if(!v)return;
     v=v.trim().replace(/\s+/g,'');
     if(!/^[A-Za-z0-9_-]{8,64}$/.test(v)){msg('الكود شكله مش سليم، اتأكد منه وحاول تاني');return;}
     localStorage.setItem(CODE_KEY,v);setMeta({});showCode();
+    lastSentHash='';lastDurableHash='';lastDurablePull=0;
     msg('بربط الجهاز ده وبجيب تقدمك...');
-    await pullNow(true);
-    await pushNow();
-    msg('الجهاز ده اتربط ✅ تقدمك هيتزامن تلقائيًا من دلوقتي');
+    mqttStart();
+    await durablePull(true);
+    await durablePush(true);
+    status('الجهاز ده اتربط ✅');
   }
   /* Push automatically whenever progress keys change. */
   try{
     var origSet=Storage.prototype.setItem;
     Storage.prototype.setItem=function(k,v){origSet.call(this,k,v);if(KEYS.indexOf(k)>=0)schedulePush();};
+    var origRemove=Storage.prototype.removeItem;
+    Storage.prototype.removeItem=function(k){origRemove.call(this,k);if(KEYS.indexOf(k)>=0)schedulePush();};
   }catch(e){}
   document.addEventListener('DOMContentLoaded',function(){
     showCode();
@@ -3704,17 +3899,26 @@ syncFsBtn();
     if(a)a.onclick=enableAuto;
     if(b)b.onclick=enterCode;
     if(syncCode()){
-      pullNow(true).then(function(){schedulePush();});
-      setInterval(function(){if(!document.hidden)pullNow(false);},45000);
-      setInterval(schedulePush,30000);
+      mqttStart();
+      durablePull(true).then(function(){schedulePush(300);});
     }
   });
-  window.addEventListener('focus',function(){if(syncCode())pullNow(false);});
+  window.addEventListener('focus',function(){if(syncCode()){durablePull(false);mqttPublish(false);}});
+  window.addEventListener('online',function(){if(syncCode()){mqttStart();durablePull(true);schedulePush(300);}});
   document.addEventListener('visibilitychange',function(){
     if(!syncCode())return;
-    if(document.hidden)pushNow();else pullNow(false);
+    if(document.hidden){mqttPublish(true);durablePush(true);}
+    else{durablePull(false);mqttPublish(false);}
   });
-  window.__syncTest={collect:collect,enc:enc,dec:dec,enc2:enc2,dec2:dec2,apply:apply,pushNow:pushNow,pullNow:pullNow,enableAuto:enableAuto,enterCode:enterCode};
+  window.addEventListener('pagehide',function(){if(syncCode()){mqttPublish(true);durablePush(true);}});
+  /* pull/publish right before starting a part, so he never starts stale */
+  try{
+    if(typeof startPart==='function'){
+      var origStartPart=startPart;
+      startPart=function(){if(syncCode()){durablePull(false);mqttPublish(false);}return origStartPart.apply(this,arguments);};
+    }
+  }catch(e){}
+  window.__syncTest={collect:collect,enc:enc,dec:dec,enc2:enc2,dec2:dec2,apply:apply,pushNow:pushNow,pullNow:pullNow,enableAuto:enableAuto,enterCode:enterCode,mqttPublish:mqttPublish,status:status};
 })();
 </script>
 </body>
