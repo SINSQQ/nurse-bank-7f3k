@@ -1127,6 +1127,145 @@ function migrate4Parts(){
 
 window.__migrate4Parts = migrate4Parts;
 
+/* ---- lecture merge (2026-12-31): source cards merged under book lectures.
+   MERGE_MAP: old card id -> {"oldPart:oldN":[newLecture,newPart,newN]}.
+   Runs after migrate4Parts, so pre-4-parts ids land here via the 75-card
+   ids first. Mistakes/voice marks move per question; per-part counts are
+   recomputed from answered evidence (prog order/results, mistakes, voice
+   marks, finished old parts); resume kept when the saved queue lands in
+   one lecture; best scores carried from whole-card bests. ---- */
+const MERGE_MAP = {"book-type1-g1":{"1:2":["g-axis",1,1],"1:3":["g-axis",1,2],"1:14":["g-axis",1,3],"1:15":["g-menstrual",1,7],"1:4":["g-pain",1,3],"1:5":["g-pain",1,4],"1:6":["g-pain",1,5],"1:11":["g-infertility",1,1],"1:12":["g-infertility",1,2],"1:13":["g-infertility",1,3],"1:16":["g-infertility",1,4],"1:17":["g-infertility",1,5],"1:7":["g-fibroid",1,2],"1:8":["g-fibroid",1,3],"1:9":["g-pid",1,1],"1:10":["g-pid",1,2],"1:18":["g-contraception",1,7],"1:19":["g-contraception",1,8]},"wr-1":{"1:1":["g-axis",1,4],"1:2":["g-axis",1,5],"1:3":["g-axis",1,6],"1:4":["g-axis",1,7],"1:5":["g-axis",1,8],"1:6":["g-axis",1,9],"1:7":["g-axis",1,10],"1:8":["g-axis",1,11],"1:9":["g-axis",1,12],"1:10":["g-axis",1,13],"1:11":["g-axis",1,14],"1:12":["g-axis",1,15],"1:13":["g-axis",1,16],"1:14":["g-axis",1,17],"1:15":["g-axis",1,18],"1:16":["g-axis",1,19],"1:17":["g-axis",1,20],"1:18":["g-axis",2,21],"1:19":["g-axis",2,22],"1:20":["g-axis",2,23],"2:21":["g-axis",2,24],"2:22":["g-axis",2,25],"2:23":["g-axis",2,26],"2:24":["g-axis",2,27],"2:25":["g-axis",2,28],"2:26":["g-axis",2,29],"2:27":["g-axis",2,30],"2:28":["g-axis",2,31],"2:29":["g-axis",2,32],"2:30":["g-axis",2,33],"2:31":["g-axis",2,34],"2:32":["g-axis",2,35],"2:33":["g-axis",2,36],"2:34":["g-axis",2,37],"2:35":["g-axis",2,38],"2:36":["g-axis",2,39],"2:37":["g-axis",2,40],"2:38":["g-axis",3,41],"2:39":["g-axis",3,42],"2:40":["g-axis",3,43],"3:41":["g-axis",3,44],"3:42":["g-axis",3,45],"3:43":["g-axis",3,46]},"arten-axis":{"1:1":["g-axis",3,47],"1:2":["g-axis",3,48],"1:3":["g-axis",3,49],"1:4":["g-axis",3,50],"1:5":["g-axis",3,51],"1:6":["g-axis",3,52],"1:7":["g-axis",3,53]},"ahmed-s1":{"1:1":["g-axis",3,54],"1:2":["g-axis",3,55],"1:3":["g-axis",3,56]},"ahmed-s2":{"1:1":["g-axis",3,57],"1:2":["g-axis",3,58],"1:3":["g-axis",3,59]},"ahmed-s3":{"1:1":["g-axis",3,60]},"solved-together":{"1:1":["g-axis",4,61]},"doctor-bank-g1":{"1:26":["g-menstrual",1,1],"1:27":["g-menstrual",1,2],"1:28":["g-menstrual",1,3],"1:29":["g-menstrual",1,4],"1:32":["g-menstrual",1,5],"2:40":["g-menstrual",1,6],"1:18":["g-aub",1,1],"1:20":["g-aub",1,2],"1:21":["g-aub",1,3],"1:23":["g-aub",1,4],"1:25":["g-aub",1,5],"1:30":["g-aub",1,6],"1:31":["g-aub",1,7],"2:33":["g-aub",1,8],"2:34":["g-aub",1,9],"1:19":["g-pain",1,1],"2:41":["g-pain",1,2],"1:22":["g-fibroid",1,1],"1:13":["g-contraception",1,1],"1:14":["g-contraception",1,2],"1:15":["g-contraception",1,3],"1:16":["g-contraception",1,4],"1:17":["g-contraception",1,5],"1:24":["g-contraception",1,6]},"book-points-g1":{"1:1":["g-menstrual",1,8],"1:2":["g-menstrual",1,9],"1:3":["g-menstrual",1,10],"1:4":["g-menstrual",1,11],"1:6":["g-menstrual",1,12],"1:5":["g-aub",1,10],"1:7":["g-aub",1,11],"1:8":["g-pain",1,10],"1:9":["g-infertility",1,6],"1:10":["g-infertility",1,7],"1:11":["g-infertility",1,8],"1:12":["g-infertility",1,9],"1:13":["g-infertility",1,10],"1:14":["g-fibroid",1,8],"1:15":["g-fibroid",1,9],"1:16":["g-fibroid",1,10],"1:17":["g-fibroid",1,11],"1:18":["g-fibroid",1,12],"1:19":["g-fibroid",1,13],"1:20":["g-fibroid",1,14],"2:21":["g-fibroid",1,15],"2:22":["g-pid",1,3],"2:23":["g-pid",1,4],"2:24":["g-pid",1,5],"2:25":["g-pid",1,6],"2:26":["g-pid",1,7],"2:27":["g-contraception",1,9],"2:28":["g-contraception",1,10],"2:29":["g-contraception",1,11],"2:30":["g-contraception",1,12],"2:31":["g-contraception",1,13],"2:32":["g-contraception",1,14],"2:33":["g-contraception",1,15],"2:34":["g-contraception",1,16],"2:35":["g-contraception",1,17],"2:36":["g-contraception",1,18],"2:37":["g-contraception",1,19],"2:38":["g-contraception",1,20],"2:39":["g-contraception",2,21]},"arten-menstrual":{"1:1":["g-menstrual",1,13],"1:2":["g-menstrual",1,14],"1:3":["g-menstrual",1,15],"1:4":["g-menstrual",1,16],"1:5":["g-menstrual",1,17],"1:6":["g-menstrual",1,18]},"ahmed-s4":{"1:1":["g-menstrual",1,19],"1:2":["g-menstrual",1,20],"1:3":["g-menstrual",2,21]},"ahmed-s5":{"1:1":["g-menstrual",2,22]},"wr-2":{"1:1":["g-aub",1,12],"1:2":["g-aub",1,13],"1:3":["g-aub",1,14],"1:4":["g-aub",1,15],"1:5":["g-aub",1,16],"1:6":["g-aub",1,17],"1:7":["g-aub",1,18],"1:8":["g-aub",1,19],"1:9":["g-aub",1,20],"1:10":["g-aub",2,21]},"ahmed-s6":{"1:1":["g-aub",2,22],"1:2":["g-aub",2,23],"1:3":["g-aub",2,24],"1:4":["g-aub",2,25],"1:5":["g-aub",2,26],"1:6":["g-aub",2,27],"1:7":["g-aub",2,28],"1:8":["g-aub",2,29],"1:9":["g-aub",2,30],"1:10":["g-aub",2,31],"1:11":["g-aub",2,32],"1:12":["g-aub",2,33],"1:13":["g-aub",2,34],"1:14":["g-aub",2,35],"1:15":["g-aub",2,36],"1:16":["g-aub",2,37],"1:17":["g-aub",2,38],"1:18":["g-aub",2,39]},"book-matching-g1":{"1:14":["g-pain",1,6],"1:15":["g-pain",1,7],"1:16":["g-pain",1,8],"1:17":["g-pain",1,9],"1:18":["g-fibroid",1,4],"1:19":["g-fibroid",1,5],"1:20":["g-fibroid",1,6],"1:21":["g-fibroid",1,7]},"wr-3":{"1:1":["g-pain",1,11],"1:2":["g-pain",1,12],"1:3":["g-pain",1,13],"1:4":["g-pain",1,14],"1:5":["g-pain",1,15],"1:6":["g-pain",1,16],"1:7":["g-pain",1,17],"1:8":["g-pain",1,18]},"arten-pain":{"1:1":["g-pain",1,19],"1:2":["g-pain",1,20],"1:3":["g-pain",2,21]},"ahmed-s7":{"1:1":["g-pain",2,22]},"wr-4":{"1:1":["g-infertility",1,11],"1:2":["g-infertility",1,12],"1:3":["g-infertility",1,13],"1:4":["g-infertility",1,14],"1:5":["g-infertility",1,15],"1:6":["g-infertility",1,16],"1:7":["g-infertility",1,17],"1:8":["g-infertility",1,18],"1:9":["g-infertility",1,19],"1:10":["g-infertility",1,20],"1:11":["g-infertility",2,21],"1:12":["g-infertility",2,22],"1:13":["g-infertility",2,23],"1:14":["g-infertility",2,24],"1:15":["g-infertility",2,25],"1:16":["g-infertility",2,26],"1:17":["g-infertility",2,27],"1:18":["g-infertility",2,28],"1:19":["g-infertility",2,29],"1:20":["g-infertility",2,30],"2:21":["g-infertility",2,31],"2:22":["g-infertility",2,32],"2:23":["g-infertility",2,33],"2:24":["g-infertility",2,34],"2:25":["g-infertility",2,35]},"arten-infertility":{"1:1":["g-infertility",2,36],"1:2":["g-infertility",2,37],"1:3":["g-infertility",2,38],"1:4":["g-infertility",2,39],"1:5":["g-infertility",2,40],"1:6":["g-infertility",3,41],"1:7":["g-infertility",3,42],"1:8":["g-infertility",3,43]},"ahmed-s8":{"1:1":["g-infertility",3,44],"1:2":["g-infertility",3,45],"1:3":["g-infertility",3,46],"1:4":["g-infertility",3,47]},"wr-5":{"1:1":["g-fibroid",1,16],"1:2":["g-fibroid",1,17],"1:3":["g-fibroid",1,18],"1:4":["g-fibroid",1,19],"1:5":["g-fibroid",1,20],"1:6":["g-fibroid",2,21],"1:7":["g-fibroid",2,22],"1:8":["g-fibroid",2,23],"1:9":["g-fibroid",2,24],"1:10":["g-fibroid",2,25],"1:11":["g-fibroid",2,26],"1:12":["g-fibroid",2,27],"1:13":["g-fibroid",2,28],"1:14":["g-fibroid",2,29],"1:15":["g-fibroid",2,30],"1:16":["g-fibroid",2,31],"1:17":["g-fibroid",2,32],"1:18":["g-fibroid",2,33],"1:19":["g-fibroid",2,34],"1:20":["g-fibroid",2,35],"2:21":["g-fibroid",2,36],"2:22":["g-fibroid",2,37],"2:23":["g-fibroid",2,38],"2:24":["g-fibroid",2,39],"2:25":["g-fibroid",2,40]},"arten-fibroid":{"1:1":["g-fibroid",3,41],"1:2":["g-fibroid",3,42],"1:3":["g-fibroid",3,43],"1:4":["g-fibroid",3,44],"1:5":["g-fibroid",3,45],"1:6":["g-fibroid",3,46]},"ahmed-s9":{"1:1":["g-fibroid",3,47],"1:2":["g-fibroid",3,48],"1:3":["g-fibroid",3,49],"1:4":["g-fibroid",3,50],"1:5":["g-fibroid",3,51]},"wr-6":{"1:1":["g-pid",1,8],"1:2":["g-pid",1,9],"1:3":["g-pid",1,10],"1:4":["g-pid",1,11],"1:5":["g-pid",1,12],"1:6":["g-pid",1,13],"1:7":["g-pid",1,14],"1:8":["g-pid",1,15],"1:9":["g-pid",1,16],"1:10":["g-pid",1,17],"1:11":["g-pid",1,18],"1:12":["g-pid",1,19],"1:13":["g-pid",1,20],"1:14":["g-pid",2,21],"1:15":["g-pid",2,22],"1:16":["g-pid",2,23],"1:17":["g-pid",2,24],"1:18":["g-pid",2,25],"1:19":["g-pid",2,26],"1:20":["g-pid",2,27],"2:21":["g-pid",2,28],"2:22":["g-pid",2,29],"2:23":["g-pid",2,30],"2:24":["g-pid",2,31],"2:25":["g-pid",2,32],"2:26":["g-pid",2,33],"2:27":["g-pid",2,34],"2:28":["g-pid",2,35],"2:29":["g-pid",2,36],"2:30":["g-pid",2,37]},"arten-pid":{"1:1":["g-pid",2,38],"1:2":["g-pid",2,39],"1:3":["g-pid",2,40],"1:4":["g-pid",3,41],"1:5":["g-pid",3,42],"1:6":["g-pid",3,43],"1:7":["g-pid",3,44],"1:8":["g-pid",3,45],"1:9":["g-pid",3,46],"1:10":["g-pid",3,47]},"ahmed-s10":{"1:1":["g-pid",3,48],"1:2":["g-pid",3,49],"1:3":["g-pid",3,50],"1:4":["g-pid",3,51],"1:5":["g-pid",3,52]},"wr-7":{"1:1":["g-contraception",2,22],"1:2":["g-contraception",2,23],"1:3":["g-contraception",2,24],"1:4":["g-contraception",2,25],"1:5":["g-contraception",2,26],"1:6":["g-contraception",2,27],"1:7":["g-contraception",2,28],"1:8":["g-contraception",2,29],"1:9":["g-contraception",2,30],"1:10":["g-contraception",2,31],"1:11":["g-contraception",2,32],"1:12":["g-contraception",2,33],"1:13":["g-contraception",2,34],"1:14":["g-contraception",2,35],"1:15":["g-contraception",2,36],"1:16":["g-contraception",2,37],"1:17":["g-contraception",2,38],"1:18":["g-contraception",2,39],"1:19":["g-contraception",2,40],"1:20":["g-contraception",3,41],"2:21":["g-contraception",3,42],"2:22":["g-contraception",3,43],"2:23":["g-contraception",3,44],"2:24":["g-contraception",3,45],"2:25":["g-contraception",3,46],"2:26":["g-contraception",3,47],"2:27":["g-contraception",3,48]},"arten-contraception":{"1:1":["g-contraception",3,49],"1:2":["g-contraception",3,50],"1:3":["g-contraception",3,51],"1:4":["g-contraception",3,52],"1:5":["g-contraception",3,53],"1:6":["g-contraception",3,54],"1:7":["g-contraception",3,55],"1:8":["g-contraception",3,56],"1:9":["g-contraception",3,57],"1:10":["g-contraception",3,58],"1:11":["g-contraception",3,59],"1:12":["g-contraception",3,60],"1:13":["g-contraception",4,61],"1:14":["g-contraception",4,62],"1:15":["g-contraception",4,63]},"ahmed-s11":{"1:1":["g-contraception",4,64],"1:2":["g-contraception",4,65],"1:3":["g-contraception",4,66],"1:4":["g-contraception",4,67],"1:5":["g-contraception",4,68],"1:6":["g-contraception",4,69],"1:7":["g-contraception",4,70],"1:8":["g-contraception",4,71],"1:9":["g-contraception",4,72],"1:10":["g-contraception",4,73],"1:11":["g-contraception",4,74],"1:12":["g-contraception",4,75],"1:13":["g-contraception",4,76]},"book-type1-g2":{"1:20":["o-danger",1,1],"1:36":["o-danger",1,2],"1:21":["o-hyperemesis",1,1],"1:22":["o-diabetes",1,1],"1:23":["o-diabetes",1,2],"1:24":["o-diabetes",1,3],"1:25":["o-diabetes",1,4],"1:26":["o-diabetes",1,5],"1:27":["o-diabetes",1,6],"1:37":["o-hypertensive",1,1]},"book-points-g2":{"1:40":["o-danger",1,3],"1:41":["o-hyperemesis",1,5],"1:42":["o-hyperemesis",1,6],"1:43":["o-anemia",1,1],"1:44":["o-anemia",1,2],"1:45":["o-anemia",1,3],"1:46":["o-diabetes",1,7],"1:47":["o-diabetes",1,8],"1:48":["o-diabetes",1,9],"1:49":["o-diabetes",1,10],"1:50":["o-diabetes",1,11],"1:51":["o-diabetes",1,12],"1:52":["o-diabetes",1,13],"1:53":["o-diabetes",1,14],"1:54":["o-diabetes",1,15],"1:55":["o-diabetes",1,16],"1:56":["o-diabetes",1,17],"1:57":["o-diabetes",1,18],"1:58":["o-hypertensive",1,2],"1:59":["o-hypertensive",1,3],"2:60":["o-hypertensive",1,4]},"ahmed-s12":{"1:1":["o-danger",1,4],"1:2":["o-danger",1,5],"1:3":["o-danger",1,6],"1:4":["o-danger",1,7],"1:5":["o-danger",1,8]},"book-matching-g2":{"1:22":["o-hyperemesis",1,2],"1:25":["o-hyperemesis",1,3],"1:26":["o-hyperemesis",1,4]},"wr-8":{"1:1":["o-hyperemesis",1,7],"1:2":["o-hyperemesis",1,8],"1:3":["o-hyperemesis",1,9],"1:4":["o-hyperemesis",1,10],"1:5":["o-hyperemesis",1,11],"1:6":["o-hyperemesis",1,12],"1:7":["o-hyperemesis",1,13],"1:8":["o-hyperemesis",1,14],"1:9":["o-hyperemesis",1,15],"1:10":["o-hyperemesis",1,16],"1:11":["o-hyperemesis",1,17],"1:12":["o-hyperemesis",1,18],"1:13":["o-hyperemesis",1,19],"1:14":["o-hyperemesis",1,20],"1:15":["o-hyperemesis",2,21],"1:16":["o-hyperemesis",2,22],"1:17":["o-hyperemesis",2,23],"1:18":["o-hyperemesis",2,24],"1:19":["o-hyperemesis",2,25],"1:20":["o-hyperemesis",2,26],"2:21":["o-hyperemesis",2,27],"2:22":["o-hyperemesis",2,28],"2:23":["o-hyperemesis",2,29],"2:24":["o-hyperemesis",2,30],"2:25":["o-hyperemesis",2,31],"2:26":["o-hyperemesis",2,32],"2:27":["o-hyperemesis",2,33],"2:28":["o-hyperemesis",2,34],"2:29":["o-hyperemesis",2,35],"2:30":["o-hyperemesis",2,36],"2:31":["o-hyperemesis",2,37],"2:32":["o-hyperemesis",2,38],"2:33":["o-hyperemesis",2,39],"2:34":["o-hyperemesis",2,40]},"arten-hyperemesis":{"1:1":["o-hyperemesis",3,41],"1:2":["o-hyperemesis",3,42],"1:3":["o-hyperemesis",3,43],"1:4":["o-hyperemesis",3,44],"1:5":["o-hyperemesis",3,45],"1:6":["o-hyperemesis",3,46],"1:7":["o-hyperemesis",3,47],"1:8":["o-hyperemesis",3,48],"1:9":["o-hyperemesis",3,49],"1:10":["o-hyperemesis",3,50]},"ahmed-s13":{"1:1":["o-hyperemesis",3,51],"1:2":["o-hyperemesis",3,52],"1:3":["o-hyperemesis",3,53],"1:4":["o-hyperemesis",3,54],"1:5":["o-hyperemesis",3,55],"1:6":["o-hyperemesis",3,56],"1:7":["o-hyperemesis",3,57]},"wr-9":{"1:1":["o-anemia",1,4],"1:2":["o-anemia",1,5],"1:3":["o-anemia",1,6],"1:4":["o-anemia",1,7],"1:5":["o-anemia",1,8],"1:6":["o-anemia",1,9],"1:7":["o-anemia",1,10],"1:8":["o-anemia",1,11],"1:9":["o-anemia",1,12],"1:10":["o-anemia",1,13],"1:11":["o-anemia",1,14],"1:12":["o-anemia",1,15],"1:13":["o-anemia",1,16],"1:14":["o-anemia",1,17],"1:15":["o-anemia",1,18],"1:16":["o-anemia",1,19],"1:17":["o-anemia",1,20],"1:18":["o-anemia",2,21],"1:19":["o-anemia",2,22],"1:20":["o-anemia",2,23],"2:21":["o-anemia",2,24],"2:22":["o-anemia",2,25],"2:23":["o-anemia",2,26],"2:24":["o-anemia",2,27],"2:25":["o-anemia",2,28]},"arten-anemia":{"1:1":["o-anemia",2,29],"1:2":["o-anemia",2,30],"1:3":["o-anemia",2,31],"1:4":["o-anemia",2,32],"1:5":["o-anemia",2,33],"1:6":["o-anemia",2,34],"1:7":["o-anemia",2,35],"1:8":["o-anemia",2,36],"1:9":["o-anemia",2,37]},"ahmed-s14":{"1:1":["o-anemia",2,38],"1:2":["o-anemia",2,39],"1:3":["o-anemia",2,40],"1:4":["o-anemia",3,41]},"wr-10":{"1:1":["o-diabetes",1,19],"1:2":["o-diabetes",1,20],"1:3":["o-diabetes",2,21],"1:4":["o-diabetes",2,22],"1:5":["o-diabetes",2,23],"1:6":["o-diabetes",2,24],"1:7":["o-diabetes",2,25],"1:8":["o-diabetes",2,26],"1:9":["o-diabetes",2,27],"1:10":["o-diabetes",2,28],"1:11":["o-diabetes",2,29],"1:12":["o-diabetes",2,30],"1:13":["o-diabetes",2,31],"1:14":["o-diabetes",2,32],"1:15":["o-diabetes",2,33],"1:16":["o-diabetes",2,34],"1:17":["o-diabetes",2,35],"1:18":["o-diabetes",2,36],"1:19":["o-diabetes",2,37],"1:20":["o-diabetes",2,38],"2:21":["o-diabetes",2,39],"2:22":["o-diabetes",2,40],"2:23":["o-diabetes",3,41],"2:24":["o-diabetes",3,42],"2:25":["o-diabetes",3,43],"2:26":["o-diabetes",3,44],"2:27":["o-diabetes",3,45],"2:28":["o-diabetes",3,46],"2:29":["o-diabetes",3,47],"2:30":["o-diabetes",3,48]},"arten-diabetes":{"1:1":["o-diabetes",3,49],"1:2":["o-diabetes",3,50],"1:3":["o-diabetes",3,51],"1:4":["o-diabetes",3,52],"1:5":["o-diabetes",3,53],"1:6":["o-diabetes",3,54],"1:7":["o-diabetes",3,55],"1:8":["o-diabetes",3,56],"1:9":["o-diabetes",3,57]},"ahmed-s15":{"1:1":["o-diabetes",3,58],"1:2":["o-diabetes",3,59],"1:3":["o-diabetes",3,60],"1:4":["o-diabetes",4,61],"1:5":["o-diabetes",4,62],"1:6":["o-diabetes",4,63],"1:7":["o-diabetes",4,64],"1:8":["o-diabetes",4,65],"1:9":["o-diabetes",4,66]},"wr-11-g2":{"1:10":["o-hypertensive",1,5],"1:18":["o-hypertensive",1,6],"1:19":["o-hypertensive",1,7]},"arten-pih-g2":{"1:2":["o-hypertensive",1,8],"1:3":["o-hypertensive",1,9],"1:4":["o-hypertensive",1,10],"1:5":["o-hypertensive",1,11],"1:6":["o-hypertensive",1,12]},"ahmed-s16-g2":{"1:2":["o-hypertensive",1,13]},"book-type1-g3":{"1:28":["o-preeclampsia",1,1],"1:29":["o-preeclampsia",1,2],"1:30":["o-preeclampsia",1,3],"1:31":["o-preeclampsia",1,4],"1:32":["o-preeclampsia",1,5],"1:33":["o-preeclampsia",1,6],"1:34":["o-preeclampsia",1,7],"1:35":["o-preeclampsia",1,8],"1:41":["o-abortion",1,12],"1:39":["o-ectopic",1,3],"1:40":["o-ectopic",1,4],"1:38":["o-mole",1,2]},"book-matching-g3":{"1:23":["o-preeclampsia",1,9],"1:27":["o-preeclampsia",1,10],"1:1":["o-prom",1,2],"1:2":["o-prom",1,3],"1:3":["o-prom",1,4],"1:5":["o-ectopic",1,5]},"book-points-g3":{"1:61":["o-preeclampsia",1,11],"1:62":["o-preeclampsia",1,12],"1:63":["o-preeclampsia",1,13],"1:64":["o-prom",1,5],"1:65":["o-prom",1,6],"1:66":["o-abortion",1,13],"1:67":["o-abortion",1,14],"1:68":["o-abortion",1,15],"1:69":["o-ectopic",1,6],"1:70":["o-ectopic",1,7]},"wr-11-g3":{"1:1":["o-preeclampsia",1,14],"1:2":["o-preeclampsia",1,15],"1:3":["o-preeclampsia",1,16],"1:4":["o-preeclampsia",1,17],"1:5":["o-preeclampsia",1,18],"1:6":["o-preeclampsia",1,19],"1:7":["o-preeclampsia",1,20],"1:8":["o-preeclampsia",2,21],"1:9":["o-preeclampsia",2,22],"1:11":["o-preeclampsia",2,23],"1:12":["o-preeclampsia",2,24],"1:13":["o-preeclampsia",2,25],"1:14":["o-preeclampsia",2,26],"1:15":["o-preeclampsia",2,27],"1:16":["o-preeclampsia",2,28],"1:17":["o-preeclampsia",2,29],"1:20":["o-preeclampsia",2,30],"1:21":["o-preeclampsia",2,31],"1:22":["o-preeclampsia",2,32],"1:23":["o-preeclampsia",2,33],"2:24":["o-preeclampsia",2,34]},"arten-pih-g3":{"1:1":["o-preeclampsia",2,35],"1:7":["o-preeclampsia",2,36],"1:8":["o-preeclampsia",2,37],"1:9":["o-preeclampsia",2,38],"1:10":["o-preeclampsia",2,39],"1:11":["o-preeclampsia",2,40],"1:12":["o-preeclampsia",3,41],"1:13":["o-preeclampsia",3,42],"1:14":["o-preeclampsia",3,43],"1:15":["o-preeclampsia",3,44],"1:16":["o-preeclampsia",3,45]},"ahmed-s16-g3":{"1:1":["o-preeclampsia",3,46],"1:3":["o-preeclampsia",3,47],"1:4":["o-preeclampsia",3,48],"1:5":["o-preeclampsia",3,49],"1:6":["o-preeclampsia",3,50],"1:7":["o-preeclampsia",3,51]},"doctor-bank-g3":{"1:37":["o-prom",1,1],"1:1":["o-abortion",1,1],"1:2":["o-abortion",1,2],"1:3":["o-abortion",1,3],"1:4":["o-abortion",1,4],"1:5":["o-abortion",1,5],"1:6":["o-abortion",1,6],"1:7":["o-abortion",1,7],"1:8":["o-abortion",1,8],"1:11":["o-abortion",1,9],"1:12":["o-abortion",1,10],"1:38":["o-abortion",1,11],"1:35":["o-ectopic",1,1],"1:36":["o-ectopic",1,2],"1:9":["o-mole",1,1]},"wr-12":{"1:1":["o-prom",1,7],"1:2":["o-prom",1,8],"1:3":["o-prom",1,9],"1:4":["o-prom",1,10],"1:5":["o-prom",1,11],"1:6":["o-prom",1,12],"1:7":["o-prom",1,13],"1:8":["o-prom",1,14],"1:9":["o-prom",1,15],"1:10":["o-prom",1,16],"1:11":["o-prom",1,17],"1:12":["o-prom",1,18],"1:13":["o-prom",1,19],"1:14":["o-prom",1,20],"1:15":["o-prom",2,21],"1:16":["o-prom",2,22],"1:17":["o-prom",2,23]},"arten-prom":{"1:1":["o-prom",2,24]},"ahmed-s17":{"1:1":["o-prom",2,25],"1:2":["o-prom",2,26],"1:3":["o-prom",2,27]},"wr-13":{"1:1":["o-abortion",1,16],"1:2":["o-abortion",1,17],"1:3":["o-abortion",1,18],"1:4":["o-abortion",1,19],"1:5":["o-abortion",1,20],"1:6":["o-abortion",2,21],"1:7":["o-abortion",2,22],"1:8":["o-abortion",2,23],"1:9":["o-abortion",2,24],"1:10":["o-abortion",2,25],"1:11":["o-abortion",2,26],"1:12":["o-abortion",2,27],"1:13":["o-abortion",2,28],"1:14":["o-abortion",2,29],"1:15":["o-abortion",2,30],"1:16":["o-abortion",2,31],"1:17":["o-abortion",2,32],"1:18":["o-abortion",2,33],"1:19":["o-abortion",2,34],"1:20":["o-abortion",2,35],"2:21":["o-ectopic",1,8],"2:22":["o-ectopic",1,9],"2:23":["o-ectopic",1,10],"2:24":["o-ectopic",1,11],"2:25":["o-ectopic",1,12],"2:26":["o-ectopic",1,13],"2:27":["o-ectopic",1,14],"2:28":["o-ectopic",1,15],"2:29":["o-ectopic",1,16],"2:30":["o-ectopic",1,17],"2:31":["o-ectopic",1,18],"2:32":["o-ectopic",1,19],"2:33":["o-ectopic",1,20],"2:34":["o-ectopic",2,21],"2:35":["o-ectopic",2,22],"2:36":["o-ectopic",2,23],"2:37":["o-ectopic",2,24],"2:38":["o-ectopic",2,25],"2:39":["o-mole",1,4],"2:40":["o-mole",1,5],"3:41":["o-mole",1,6],"3:42":["o-mole",1,7],"3:43":["o-mole",1,8],"3:44":["o-mole",1,9],"3:45":["o-mole",1,10],"3:46":["o-mole",1,11],"3:47":["o-mole",1,12],"3:48":["o-mole",1,13],"3:49":["o-mole",1,14],"3:50":["o-mole",1,15],"3:51":["o-mole",1,16],"3:52":["o-mole",1,17],"3:53":["o-mole",1,18],"3:54":["o-mole",1,19],"3:55":["o-mole",1,20]},"arten-early-bleeding":{"1:1":["o-abortion",2,36],"1:2":["o-abortion",2,37],"1:3":["o-abortion",2,38],"1:4":["o-abortion",2,39],"1:5":["o-ectopic",2,26],"1:6":["o-ectopic",2,27],"1:7":["o-mole",2,21],"1:8":["o-mole",2,22],"1:9":["o-mole",2,23]},"ahmed-s18":{"1:1":["o-abortion",2,40],"1:2":["o-abortion",3,41],"1:3":["o-ectopic",2,28]},"arten-book-short-g3":{"1:1":["o-mole",1,3]},"book-type1-g4":{"1:1":["o-aph",1,1],"1:42":["o-aph",1,2]},"book-matching-g4":{"1:4":["o-aph",1,3],"1:6":["o-aph",1,4],"1:24":["o-aph",1,5],"1:7":["o-pph",1,3],"1:8":["o-breast",1,1],"1:9":["o-breast",1,2],"1:10":["o-breast",1,3],"1:11":["o-uti",1,1],"1:12":["o-uti",1,2],"1:13":["o-uti",1,3]},"book-points-g4":{"1:73":["o-aph",1,6],"1:74":["o-aph",1,7],"1:75":["o-aph",1,8],"1:76":["o-aph",1,9],"1:77":["o-aph",1,10],"1:78":["o-pph",1,4],"1:79":["o-breast",1,4],"1:80":["o-breast",1,5],"1:81":["o-breast",1,6],"1:82":["o-breast",1,7],"1:83":["o-pyrexia",1,1],"1:84":["o-pyrexia",1,2],"1:85":["o-pyrexia",1,3],"1:86":["o-uti",1,4],"1:87":["o-uti",1,5],"1:71":["o-mole-followup",1,1],"1:72":["o-mole-followup",1,2]},"arten-book-short-g4":{"1:2":["o-aph",1,11],"1:3":["o-aph",1,12]},"wr-14":{"1:1":["o-aph",1,13],"1:2":["o-aph",1,14],"1:3":["o-aph",1,15],"1:4":["o-aph",1,16],"1:5":["o-aph",1,17],"1:6":["o-aph",1,18],"1:7":["o-aph",1,19],"1:8":["o-aph",1,20],"1:9":["o-aph",2,21],"1:10":["o-aph",2,22],"1:11":["o-aph",2,23],"1:12":["o-aph",2,24],"1:13":["o-aph",2,25],"1:14":["o-aph",2,26],"1:15":["o-aph",2,27],"1:16":["o-aph",2,28],"1:17":["o-aph",2,29],"1:18":["o-aph",2,30],"1:19":["o-aph",2,31],"1:20":["o-aph",2,32],"2:21":["o-aph",2,33],"2:22":["o-aph",2,34],"2:23":["o-aph",2,35],"2:24":["o-aph",2,36],"2:25":["o-pph",1,5],"2:26":["o-pph",1,6],"2:27":["o-pph",1,7],"2:28":["o-pph",1,8],"2:29":["o-pph",1,9],"2:30":["o-pph",1,10],"2:31":["o-pph",1,11],"2:32":["o-pph",1,12],"2:33":["o-pph",1,13],"2:34":["o-pph",1,14],"2:35":["o-pph",1,15],"2:36":["o-pph",1,16],"2:37":["o-pph",1,17],"2:38":["o-pph",1,18],"2:39":["o-pph",1,19],"2:40":["o-pph",1,20],"3:41":["o-pph",2,21],"3:42":["o-pph",2,22]},"arten-aph":{"1:1":["o-aph",2,37],"1:2":["o-aph",2,38],"1:3":["o-aph",2,39],"1:4":["o-aph",2,40],"1:5":["o-aph",3,41],"1:6":["o-aph",3,42],"1:7":["o-aph",3,43],"1:8":["o-aph",3,44],"1:9":["o-aph",3,45],"1:10":["o-aph",3,46],"1:11":["o-aph",3,47],"1:12":["o-aph",3,48],"1:13":["o-aph",3,49],"1:14":["o-aph",3,50]},"ahmed-s19":{"1:1":["o-aph",3,51],"1:2":["o-aph",3,52],"1:3":["o-aph",3,53],"1:4":["o-aph",3,54],"1:5":["o-aph",3,55]},"doctor-bank-g4":{"1:10":["o-pph",1,1],"1:39":["o-pph",1,2]},"ahmed-s20":{"1:1":["o-pph",2,23],"1:2":["o-pph",2,24],"1:3":["o-pph",2,25],"1:4":["o-pph",2,26]},"wr-15":{"1:1":["o-breast",1,8],"1:2":["o-breast",1,9],"1:3":["o-breast",1,10],"1:4":["o-breast",1,11],"1:5":["o-breast",1,12],"1:6":["o-breast",1,13],"1:7":["o-breast",1,14],"1:8":["o-breast",1,15],"1:9":["o-breast",1,16],"1:10":["o-breast",1,17],"1:11":["o-breast",1,18],"1:12":["o-breast",1,19],"1:13":["o-breast",1,20],"1:14":["o-breast",2,21],"1:15":["o-breast",2,22],"1:16":["o-breast",2,23],"1:17":["o-breast",2,24],"1:18":["o-breast",2,25],"1:19":["o-breast",2,26],"1:20":["o-breast",2,27],"2:21":["o-breast",2,28],"2:22":["o-breast",2,29],"2:23":["o-breast",2,30],"2:24":["o-breast",2,31],"2:25":["o-pyrexia",1,4],"2:26":["o-pyrexia",1,5],"2:27":["o-pyrexia",1,6],"2:28":["o-pyrexia",1,7],"2:29":["o-pyrexia",1,8],"2:30":["o-pyrexia",1,9],"2:31":["o-pyrexia",1,10],"2:32":["o-pyrexia",1,11],"2:33":["o-pyrexia",1,12],"2:34":["o-pyrexia",1,13],"2:35":["o-pyrexia",1,14],"2:36":["o-pyrexia",1,15],"2:37":["o-pyrexia",1,16],"2:38":["o-pyrexia",1,17],"2:39":["o-pyrexia",1,18],"2:40":["o-pyrexia",1,19],"3:41":["o-pyrexia",1,20],"3:42":["o-pyrexia",2,21],"3:43":["o-pyrexia",2,22],"3:44":["o-pyrexia",2,23],"3:45":["o-pyrexia",2,24],"3:46":["o-pyrexia",2,25]},"arten-puerperium":{"1:1":["o-breast",2,32],"1:2":["o-breast",2,33],"1:3":["o-pyrexia",2,26],"1:4":["o-pyrexia",2,27],"1:5":["o-pyrexia",2,28],"1:6":["o-pyrexia",2,29],"1:7":["o-pyrexia",2,30],"1:8":["o-uti",2,25],"1:9":["o-uti",2,26],"1:10":["o-uti",2,27]},"ahmed-s21":{"1:1":["o-breast",2,34],"1:2":["o-breast",2,35],"1:3":["o-breast",2,36],"1:4":["o-breast",2,37],"1:5":["o-breast",2,38],"1:6":["o-breast",2,39],"1:7":["o-breast",2,40],"1:8":["o-breast",3,41],"1:9":["o-breast",3,42]},"ahmed-s22":{"1:1":["o-pyrexia",2,31],"1:2":["o-pyrexia",2,32],"1:3":["o-pyrexia",2,33]},"wr-16":{"1:1":["o-uti",1,6],"1:2":["o-uti",1,7],"1:3":["o-uti",1,8],"1:4":["o-uti",1,9],"1:5":["o-uti",1,10],"1:6":["o-uti",1,11],"1:7":["o-uti",1,12],"1:8":["o-uti",1,13],"1:9":["o-uti",1,14],"1:10":["o-uti",1,15],"1:11":["o-uti",1,16],"1:12":["o-uti",1,17],"1:13":["o-uti",1,18],"1:14":["o-uti",1,19],"1:15":["o-uti",1,20],"1:16":["o-uti",2,21],"1:17":["o-uti",2,22],"1:18":["o-uti",2,23],"1:19":["o-uti",2,24]},"ahmed-s23":{"1:1":["o-uti",2,28],"1:2":["o-uti",2,29],"1:3":["o-uti",2,30]}};
+const MERGE_OLD_TOTALS = {"doctor-bank-g1":24,"ahmed-s1":3,"ahmed-s2":3,"ahmed-s3":1,"arten-axis":7,"wr-1":43,"ahmed-s4":3,"arten-menstrual":6,"ahmed-s5":1,"wr-2":10,"ahmed-s6":18,"wr-3":8,"arten-pain":3,"ahmed-s7":1,"wr-4":25,"arten-infertility":8,"ahmed-s8":4,"wr-5":25,"arten-fibroid":6,"ahmed-s9":5,"wr-6":30,"arten-pid":10,"ahmed-s10":5,"wr-7":27,"arten-contraception":15,"ahmed-s11":13,"book-type1-g1":18,"book-matching-g1":8,"book-points-g1":39,"solved-together":1,"ahmed-s12":5,"wr-8":34,"arten-hyperemesis":10,"ahmed-s13":7,"wr-9":25,"arten-anemia":9,"ahmed-s14":4,"wr-10":30,"arten-diabetes":9,"ahmed-s15":9,"wr-11-g2":3,"arten-pih-g2":5,"ahmed-s16-g2":1,"book-type1-g2":10,"book-matching-g2":3,"book-points-g2":21,"doctor-bank-g3":15,"wr-11-g3":21,"arten-pih-g3":11,"ahmed-s16-g3":6,"wr-12":17,"arten-prom":1,"ahmed-s17":3,"wr-13":55,"arten-early-bleeding":9,"ahmed-s18":3,"book-type1-g3":12,"book-matching-g3":6,"book-points-g3":10,"arten-book-short-g3":1,"doctor-bank-g4":2,"wr-14":42,"arten-aph":14,"ahmed-s19":5,"ahmed-s20":4,"wr-15":46,"ahmed-s21":9,"ahmed-s22":3,"arten-puerperium":10,"wr-16":19,"ahmed-s23":3,"book-type1-g4":2,"book-matching-g4":10,"book-points-g4":17,"arten-book-short-g4":2};
+const MERGE_OLD_IDS = ["ahmed-s1","ahmed-s10","ahmed-s11","ahmed-s12","ahmed-s13","ahmed-s14","ahmed-s15","ahmed-s16-g2","ahmed-s16-g3","ahmed-s17","ahmed-s18","ahmed-s19","ahmed-s2","ahmed-s20","ahmed-s21","ahmed-s22","ahmed-s23","ahmed-s3","ahmed-s4","ahmed-s5","ahmed-s6","ahmed-s7","ahmed-s8","ahmed-s9","arten-anemia","arten-aph","arten-axis","arten-book-short-g3","arten-book-short-g4","arten-contraception","arten-diabetes","arten-early-bleeding","arten-fibroid","arten-hyperemesis","arten-infertility","arten-menstrual","arten-pain","arten-pid","arten-pih-g2","arten-pih-g3","arten-prom","arten-puerperium","book-matching-g1","book-matching-g2","book-matching-g3","book-matching-g4","book-points-g1","book-points-g2","book-points-g3","book-points-g4","book-type1-g1","book-type1-g2","book-type1-g3","book-type1-g4","doctor-bank-g1","doctor-bank-g3","doctor-bank-g4","solved-together","wr-1","wr-10","wr-11-g2","wr-11-g3","wr-12","wr-13","wr-14","wr-15","wr-16","wr-2","wr-3","wr-4","wr-5","wr-6","wr-7","wr-8","wr-9"];
+
+function migrateLectures(){
+  try{
+    if(localStorage.getItem('quiz_lectures_v1') === '1') return;
+    const mis = getMisAll(), marks = getVoiceMarks();
+    const progAll = getProgAll(), partAll = getPartProgAll(), bestAll = getBest();
+    const bestAcc = {};
+    Object.keys(MERGE_MAP).forEach(function(oldId){
+      const map = MERGE_MAP[oldId];
+      const answered = {}, correctSet = {}, wrongSet = {};
+      const prog = progAll[oldId];
+      if(prog && prog.order){
+        prog.order.forEach(function(pair, idx){
+          const r = prog.results && prog.results[idx];
+          if(r){ answered[pair[0] + ':' + pair[1]] = 1; if(r.ok) correctSet[pair[0] + ':' + pair[1]] = 1; }
+        });
+      }
+      (mis[oldId] || []).forEach(function(k){ answered[k] = 1; wrongSet[k] = 1; });
+      Object.keys(marks).forEach(function(k){
+        const b = k.split('|');
+        if(b.length === 4 && b[1] === oldId) answered[b[2] + ':' + b[3]] = 1;
+      });
+      const finishedParts = {};
+      const pp = partAll[oldId] || {};
+      Object.keys(pp).forEach(function(p){
+        if(pp[p] && pp[p].total && pp[p].answered >= pp[p].total) finishedParts[p] = 1;
+      });
+      (mis[oldId] || []).forEach(function(k){
+        const dest = map[k]; if(!dest) return;
+        const nk = dest[1] + ':' + dest[2];
+        if(!mis[dest[0]]) mis[dest[0]] = [];
+        if(mis[dest[0]].indexOf(nk) < 0) mis[dest[0]].push(nk);
+      });
+      delete mis[oldId];
+      Object.keys(marks).forEach(function(k){
+        const b = k.split('|');
+        if(b.length === 4 && b[1] === oldId){
+          const dest = map[b[2] + ':' + b[3]];
+          if(dest) marks[[b[0], dest[0], dest[1], dest[2]].join('|')] = 1;
+          delete marks[k];
+        }
+      });
+      const counts = {};
+      Object.keys(map).forEach(function(k){
+        const dest = map[k], oldP = k.split(':')[0];
+        const key = dest[0] + '|' + dest[1];
+        if(!counts[key]) counts[key] = {answered:0, correct:0, total:0};
+        counts[key].total++;
+        if(answered[k] || finishedParts[oldP]){
+          counts[key].answered++;
+          if(correctSet[k] || (finishedParts[oldP] && !wrongSet[k])) counts[key].correct++;
+        }
+      });
+      Object.keys(counts).forEach(function(key){
+        const c = counts[key]; if(!c.answered) return;
+        const b = key.split('|');
+        if(!partAll[b[0]]) partAll[b[0]] = {};
+        const prev = partAll[b[0]][b[1]] || {};
+        partAll[b[0]][b[1]] = {
+          answered: Math.max(prev.answered || 0, c.answered),
+          correct: Math.max(prev.correct || 0, Math.min(c.correct, c.answered)),
+          total: Math.max(prev.total || 0, c.total),
+          at: Date.now()
+        };
+      });
+      delete partAll[oldId];
+      if(prog && prog.order && prog.order.length){
+        const dests = {};
+        let ok = true;
+        prog.order.forEach(function(pair){
+          const dest = map[pair[0] + ':' + pair[1]];
+          if(!dest){ ok = false; return; }
+          dests[dest[0]] = 1;
+        });
+        const destIds = Object.keys(dests);
+        if(ok && destIds.length === 1){
+          const np = JSON.parse(JSON.stringify(prog));
+          np.order = prog.order.map(function(pair){
+            const d = map[pair[0] + ':' + pair[1]];
+            return [d[1], d[2]];
+          });
+          if(np.part !== 'all'){
+            const parts = {};
+            np.order.forEach(function(pair){ parts[pair[0]] = 1; });
+            const pk = Object.keys(parts);
+            np.part = pk.length === 1 ? +pk[0] : 'all';
+          }
+          np.perPart = {};
+          const cur = progAll[destIds[0]];
+          const curAns = cur && cur.results ? cur.results.filter(Boolean).length : -1;
+          const newAns = np.results ? np.results.filter(Boolean).length : 0;
+          if(newAns >= curAns) progAll[destIds[0]] = np;
+        }
+      }
+      delete progAll[oldId];
+      const best = bestAll[oldId];
+      if(best && best.total >= (MERGE_OLD_TOTALS[oldId] || 0)){
+        const pieceTotals = {};
+        Object.keys(map).forEach(function(k){ pieceTotals[map[k][0]] = (pieceTotals[map[k][0]] || 0) + 1; });
+        Object.keys(pieceTotals).forEach(function(nid){
+          const t = pieceTotals[nid];
+          const c = Math.round((best.correct || 0) * t / best.total);
+          if(!bestAcc[nid]) bestAcc[nid] = {correct:0, total:0, at:0};
+          bestAcc[nid].correct += c;
+          bestAcc[nid].total += t;
+          bestAcc[nid].at = Math.max(bestAcc[nid].at, best.at || 0);
+        });
+      }
+      delete bestAll[oldId];
+    });
+    Object.keys(bestAcc).forEach(function(nid){
+      const a = bestAcc[nid];
+      if(!a.total) return;
+      const cand = {pct: Math.round(a.correct / a.total * 100), correct: a.correct, total: a.total, at: a.at || Date.now()};
+      const prev = bestAll[nid];
+      if(!prev || cand.pct > prev.pct || (cand.pct === prev.pct && cand.correct > prev.correct)) bestAll[nid] = cand;
+    });
+    localStorage.setItem(MIS_KEY, JSON.stringify(mis));
+    localStorage.setItem(VOICE_MARK_KEY, JSON.stringify(marks));
+    localStorage.setItem(PROG_KEY, JSON.stringify(progAll));
+    localStorage.setItem(PARTPROG_KEY, JSON.stringify(partAll));
+    localStorage.setItem(BEST_KEY, JSON.stringify(bestAll));
+    localStorage.setItem('quiz_lectures_v1', '1');
+  }catch(e){ console.error('lecture merge migration', e); }
+}
+window.__migrateLectures = migrateLectures;
+window.__MERGE_OLD_IDS = MERGE_OLD_IDS;
+
+
 /* ---------------- mistakes (wrong answers, one list per lecture) ---------------- */
 function getMisAll(){
   try{ return JSON.parse(localStorage.getItem(MIS_KEY) || '{}'); }catch(e){ return {}; }
@@ -1177,6 +1316,7 @@ function show(which){
 /* ---------------- manifest / routing ---------------- */
 function boot(){
   migrate4Parts();
+  migrateLectures();
   fetch('data/subjects.json', {cache:'no-cache'})
     .then(function(r){ if(!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(function(m){
@@ -1746,7 +1886,7 @@ function loadAudioIndex(force){
   // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
   // has no entry for them, so clips 404 even though they exist.
   // The versioned URL also bypasses any old force-cached entry.
-  var url = 'data/audio-index.json?v=20261231-obgyn3' + (force ? ('&t=' + Date.now()) : '');
+  var url = 'data/audio-index.json?v=20261231-obgyn4' + (force ? ('&t=' + Date.now()) : '');
   APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
@@ -2461,7 +2601,7 @@ function renderQ(){
   $('scoreNow').textContent = state.correct;
   $('qcount').textContent = state.i + 1;
   $('prog').style.width = ((state.i + (done ? 1 : 0)) / state.queue.length * 100) + '%';
-  $('qbadge').textContent = TYPE_LABEL[q.t] + ' · ' + TYPE_EN[q.t];
+  $('qbadge').textContent = (q.star ? '⭐ بنك الدكتور · ' : '') + TYPE_LABEL[q.t] + ' · ' + TYPE_EN[q.t];
   paintStem(q.q);
   $('qar').textContent = q.qa || '';
   var hasAr = !!(q.qa && q.qa.trim()) || (q.o || []).some(function(o){ return o[2]; });
@@ -3545,7 +3685,7 @@ syncFsBtn();
 <script>
 /* ---- Progress sync phone<->tablet: copyable link/code, merge (union/max), no account. ---- */
 (function(){
-  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_partprog_backfill_v1','quiz_full_v1','quiz_4parts_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
+  var KEYS=['quiz_best_v1','quiz_prog_v1','quiz_mistakes_v1','quiz_voice_marks_v1','quiz_partprog_v1','quiz_partprog_backfill_v1','quiz_full_v1','quiz_4parts_v1','quiz_lectures_v1','quiz_show_ar','quiz_shuffle','quiz_voice_explain'];
   function collect(){var o={v:2,t:Date.now(),d:{}};KEYS.forEach(function(k){var v=localStorage.getItem(k);if(v!=null)o.d[k]=v;});return o;}
   function b64url(bytes){var bin='';bytes.forEach(function(b){bin+=String.fromCharCode(b);});return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
   function unb64(c){c=c.replace(/\s+/g,'').replace(/-/g,'+').replace(/_/g,'/');while(c.length%4)c+='=';var bin=atob(c),bytes=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;}
@@ -3623,9 +3763,18 @@ syncFsBtn();
       var OLD=['doctor-bank','book-type1','book-matching','book-points','arten-book-short','wr-11','arten-pih','ahmed-s16'];
       var probe=JSON.parse(localStorage.getItem('quiz_partprog_v1')||'{}');
       var probe2=JSON.parse(localStorage.getItem('quiz_mistakes_v1')||'{}');
-      if(OLD.some(function(id){return id in probe||id in probe2;})&&typeof window.__migrate4Parts==='function'){
+      var probe3=JSON.parse(localStorage.getItem('quiz_prog_v1')||'{}');
+      var hasOld=function(id){return id in probe||id in probe2||id in probe3;};
+      if(OLD.some(hasOld)&&typeof window.__migrate4Parts==='function'){
         localStorage.removeItem('quiz_4parts_v1');
         window.__migrate4Parts();
+        probe=JSON.parse(localStorage.getItem('quiz_partprog_v1')||'{}');
+        probe2=JSON.parse(localStorage.getItem('quiz_mistakes_v1')||'{}');
+        probe3=JSON.parse(localStorage.getItem('quiz_prog_v1')||'{}');
+      }
+      if((window.__MERGE_OLD_IDS||[]).some(hasOld)&&typeof window.__migrateLectures==='function'){
+        localStorage.removeItem('quiz_lectures_v1');
+        window.__migrateLectures();
       }
     }catch(e){}
   }
