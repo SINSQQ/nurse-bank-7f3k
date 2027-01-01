@@ -323,6 +323,11 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
 .psrow2{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.8rem;color:var(--txt2)}
 .psrow2 b{color:#32d74b}
 .psweak{color:var(--txt3);text-align:left}
+.minibar{height:6px;border-radius:99px;background:rgba(255,255,255,.13);margin:7px 0 2px;overflow:hidden}
+.minibar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#32d74b,#0a84ff);transition:width .4s ease}
+.grouphead .minibar{margin-top:8px}
+#continueBtn{font-size:1.05rem}
+#lecProg{padding:12px 16px;margin:0 0 12px}
 
 #psPair{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.10)}
 .pscode{font-size:.78rem;color:var(--txt3)}
@@ -386,7 +391,7 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
       </div>
       <div class="psbar"><i id="psFill"></i></div>
       <div class="psrow2">
-        <span><b id="psPct">0%</b> نسبة الصح من اللي جاوبته</span>
+        <span><b id="psPct">0%</b> <span id="psPctLbl">نسبة الصح من اللي جاوبته</span></span>
         <span class="psweak" id="psWeak"></span>
       </div>
       <div id="psPair" hidden>
@@ -400,6 +405,7 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
       </div>
       <div id="psLinkMsg"></div>
     </div>
+    <button class="btn primary" id="continueBtn">كمل</button>
     <div class="glass" id="lecList"></div>
   </section>
 
@@ -426,7 +432,13 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
       <button class="btn" id="resetBtn">ابدأ من جديد</button>
     </div>
 
-    <button class="btn primary" id="startAll">ابدأ كل الأسئلة</button>
+    <div class="glass" id="lecProg" hidden>
+      <div class="psrow"><div class="psbig"><span id="lpAnswered">0</span><small> / <span id="lpTotal">0</span></small></div><div class="pslbl">سؤال اتحل في المحاضرة دي</div></div>
+      <div class="psbar"><i id="lpFill"></i></div>
+      <div class="psrow2"><span><b id="lpPct">0%</b> من المحاضرة</span><span class="psweak" id="lpLeft"></span></div>
+    </div>
+    <button class="btn primary" id="lecContinueBtn">كمل</button>
+    <button class="btn" id="startAll">ابدأ كل الأسئلة من الأول</button>
     <button class="btn hidden" id="mistakeBtn">راجع اللي غلطت فيه</button>
 
     <div class="glass" id="segWrap">
@@ -1333,6 +1345,115 @@ function boot(){
     });
 }
 
+/* ---- local progress bars + continue (reads existing storage only) ---- */
+function lecAnswered(l){
+  const byLec = getPartProgAll()[scopedId(l.id)] || {};
+  let sum = 0;
+  Object.keys(byLec).forEach(function(k){ sum += (byLec[k] && byLec[k].answered) || 0; });
+  const prog = getProg(l.id);
+  if(prog && prog.results) sum = Math.max(sum, prog.results.filter(Boolean).length);
+  return Math.min(sum, l.count || sum);
+}
+function barHtml(done, total){
+  const pct = total ? Math.round(done / total * 100) : 0;
+  return '<div class="minibar"><i style="width:' + pct + '%"></i></div>';
+}
+function renderLocalProgress(s){
+  if(!s || !s.lectures.length) return;
+  let done = 0, total = 0;
+  s.lectures.forEach(function(l){ total += l.count || 0; done += lecAnswered(l); });
+  const el = $('progStrip');
+  if(el && total){
+    $('psAnswered').textContent = done;
+    $('psTotal').textContent = total;
+    const pct = Math.round(done / total * 100);
+    $('psPct').textContent = pct + '%';
+    $('psFill').style.width = pct + '%';
+    $('psWeak').textContent = 'فاضل ' + (total - done) + ' سؤال';
+    const lbl = $('psPctLbl'); if(lbl) lbl.textContent = 'من كل الأسئلة اتحل';
+    el.hidden = false;
+  }
+  const btn = $('continueBtn');
+  if(btn){
+    const left = total - done;
+    btn.textContent = left > 0 ? ('كمل · فاضل ' + left + ' سؤال') : 'خلصت كل الأسئلة ✓';
+    btn.disabled = left <= 0;
+  }
+}
+let pendingContinue = null;
+function continueSubject(s){
+  if(!s) return;
+  /* most recently touched unfinished lecture first, else first unfinished */
+  let best = null, bestAt = -1;
+  s.lectures.forEach(function(l){
+    if(lecAnswered(l) >= (l.count || 0)) return;
+    const prog = getProg(l.id);
+    const at = (prog && prog.at) || 0;
+    if(at > bestAt){ bestAt = at; best = l; }
+  });
+  if(!best) return;
+  pendingContinue = best.id;
+  location.hash = '#/' + s.id + '/' + best.id;
+}
+function solvedSet(lec){
+  const set = {};
+  const prog = getProg(lec.id);
+  if(prog && prog.order && prog.results){
+    prog.order.forEach(function(pair, idx){ if(prog.results[idx]) set[pair[0] + ':' + pair[1]] = 1; });
+  }
+  misOf(lec.id).forEach(function(k){ set[k] = 1; });
+  return set;
+}
+function continueLecture(){
+  if(!LEC || !PARTS.length) return;
+  const prog = getProg(LEC.id);
+  if(prog && prog.order && prog.results && prog.results.some(function(r){ return !r; })){
+    startPart(prog.part, prog);
+    const idx = state.results.findIndex(function(r){ return !r; });
+    if(idx >= 0){ state.i = idx; renderQ(); }
+    return;
+  }
+  /* no saved run: all questions, skip the solved ones (exact set +
+     per-part answered counts solved in order) */
+  startPart('all');
+  const set = solvedSet(LEC);
+  const perPartLeft = {};
+  PARTS.forEach(function(p){
+    const st = partProgOf(LEC.id, p.p);
+    perPartLeft[p.p] = st ? (st.answered || 0) : 0;
+  });
+  let idx = -1;
+  for(let i = 0; i < state.queue.length; i++){
+    const it = state.queue[i];
+    if(set[it.p + ':' + it.q.n]) continue;
+    if(perPartLeft[it.p] > 0){ perPartLeft[it.p]--; continue; }
+    idx = i; break;
+  }
+  if(idx > 0){ state.i = idx; renderQ(); }
+}
+function renderLecProgress(){
+  const el = $('lecProg');
+  if(!el || !LEC) return;
+  const total = countOf(PARTS);
+  let done = 0;
+  PARTS.forEach(function(p){
+    const m = partProgLine(p).match(/حليت (\d+) من/);
+    done += m ? +m[1] : 0;
+  });
+  done = Math.min(done, total);
+  $('lpAnswered').textContent = done;
+  $('lpTotal').textContent = total;
+  const pct = total ? Math.round(done / total * 100) : 0;
+  $('lpPct').textContent = pct + '%';
+  $('lpFill').style.width = pct + '%';
+  $('lpLeft').textContent = 'فاضل ' + (total - done) + ' سؤال';
+  el.hidden = !total;
+  const btn = $('lecContinueBtn');
+  if(btn){
+    btn.textContent = done >= total ? 'خلصت المحاضرة دي ✓' : ('كمل · فاضل ' + (total - done) + ' سؤال');
+    btn.disabled = done >= total;
+  }
+}
 function renderHome(){
   const box = $('subjlist');
   box.innerHTML = '';
@@ -1422,7 +1543,8 @@ function renderSubject(s){
     const b = document.createElement('button');
     b.className = 'row';
     b.innerHTML = '<div class="t"><b>' + esc(l.ar) + '</b><small>' + esc(l.en) + '</small>' +
-      '<small class="best" id="best-' + l.id + '">' + bestLine(l.id) + '</small></div>' +
+      '<small class="best" id="best-' + l.id + '">' + bestLine(l.id) + '</small>' +
+      barHtml(lecAnswered(l), l.count || 0) + '</div>' +
       '<div class="badge" id="cnt-' + l.id + '">' + (typeof l.count === 'number' ? l.count : '…') + '</div>' +
       '<div class="chev">›</div>';
     b.onclick = function(){ location.hash = '#/' + s.id + '/' + l.id; };
@@ -1435,8 +1557,10 @@ function renderSubject(s){
       const head = document.createElement('div');
       head.className = 'grouphead';
       const gtotal = (g.lectures || []).reduce(function(a, id){ return a + ((byId[id] && byId[id].count) || 0); }, 0);
+      const gdone = (g.lectures || []).reduce(function(a, id){ return a + (byId[id] ? lecAnswered(byId[id]) : 0); }, 0);
       head.innerHTML = '<b>' + esc(g.ar) + '</b><small>' + esc(g.en) + '</small>' +
-        '<div class="gcount">' + gtotal + ' سؤال · ' + (g.lectures || []).length + ' كارت</div>';
+        '<div class="gcount">حليت ' + gdone + ' من ' + gtotal + ' سؤال · فاضل ' + (gtotal - gdone) + '</div>' +
+        barHtml(gdone, gtotal);
       box.appendChild(head);
       (g.lectures || []).forEach(function(id){ if(byId[id]) mkRow(byId[id]); });
     });
@@ -1444,6 +1568,7 @@ function renderSubject(s){
     s.lectures.forEach(mkRow);
   }
   show('subject');
+  renderLocalProgress(s);
   loadSubjectProgress(s);
   if(!s.lectures.length) return;
 
@@ -1479,9 +1604,9 @@ function refreshMistakeBtn(){
 
 function loadSubjectProgress(s){
   const strip = $('progStrip');
-  if(strip) strip.hidden = true;
+  if(strip && !(s.groups && s.groups.length)) strip.hidden = true;
   getSummary(s.id, function(d){
-    renderStrip(d);
+    if(s.groups && s.groups.length) renderLocalProgress(s); else renderStrip(d);
     syncMistakes(s, d);
   });
 }
@@ -1598,6 +1723,13 @@ function loadLecture(s, lec){
       getSummary(s.id, function(d){ syncMistakes(s, d); refreshMistakeBtn(); loadPartsProgress(); });
       const prog = getProg(lec.id);
       renderResume(prog);
+      renderLecProgress();
+      if(pendingContinue === lec.id){
+        pendingContinue = null;
+        resumedThisSession[lec.id] = true;
+        continueLecture();
+        return;
+      }
       if(prog && prog.total && !resumedThisSession[lec.id]){
         resumedThisSession[lec.id] = true;
         startPart(prog.part, prog);   // he left mid-quiz: go straight back to it
@@ -1642,7 +1774,8 @@ function renderLecture(){
     const b = document.createElement('button');
     b.className = 'row';
     b.innerHTML = '<div class="t"><b>الجزء ' + p.p + ' — ' + esc(p.ar) + '</b><small>' + esc(p.en) + '</small>' +
-                  '<small class="best" id="partprog-' + p.p + '">' + partProgLine(p) + '</small></div>' +
+                  '<small class="best" id="partprog-' + p.p + '">' + partProgLine(p) + '</small>' +
+                  barHtml((partProgLine(p).match(/حليت (\d+) من/) || [0,0])[1], p.q.length) + '</div>' +
                   '<div class="badge">' + p.q.length + '</div><div class="chev">›</div>';
     b.onclick = function(){ startPart(p.p); };
     card.appendChild(b);
@@ -1705,6 +1838,8 @@ function startPart(partId, prog){
   renderQ();
 }
 $('startAll').onclick = function(){ startPart('all'); };
+$('lecContinueBtn').onclick = function(){ continueLecture(); };
+$('continueBtn').onclick = function(){ continueSubject(SUBJECT); };
 
 /* ---------------- mistakes review mode ---------------- */
 function startReview(){
