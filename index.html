@@ -2736,7 +2736,8 @@ function renderQ(){
   $('scoreNow').textContent = state.correct;
   $('qcount').textContent = state.i + 1;
   $('prog').style.width = ((state.i + (done ? 1 : 0)) / state.queue.length * 100) + '%';
-  $('qbadge').textContent = (q.star ? '⭐ بنك الدكتور · ' : '') + TYPE_LABEL[q.t] + ' · ' + TYPE_EN[q.t];
+  var SRC_LABEL = {doctor:'⭐ بنك الدكتور', book:'📖 من الكتاب', points:'📖 نقطة من الكتاب', topnesa:'🌐 TopNesa', arten:'🌐 Arten', ahmed:'📄 ملف أحمد', solved:'🤝 حليناه مع بعض'};
+  $('qbadge').textContent = ((q.src && SRC_LABEL[q.src]) ? SRC_LABEL[q.src] + ' · ' : (q.star ? '⭐ بنك الدكتور · ' : '')) + TYPE_LABEL[q.t] + ' · ' + TYPE_EN[q.t];
   paintStem(q.q);
   $('qar').textContent = q.qa || '';
   var hasAr = !!(q.qa && q.qa.trim()) || (q.o || []).some(function(o){ return o[2]; });
