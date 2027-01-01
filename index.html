@@ -498,7 +498,6 @@ button.btn{appearance:none;-webkit-appearance:none;display:block;width:100%}
     <div class="glass">
       <div class="score-big" id="resPct">0%</div>
       <div class="score-sub" id="resLine"></div>
-      <div class="bestline" id="resBest"></div>
       <div id="resParts"></div>
     </div>
     <button class="btn primary hidden" id="reviewBtn">راجع اللي غلطت فيه</button>
@@ -1494,8 +1493,8 @@ function bestLine(id){
   if(srv && srv.answered) return 'حليت ' + srv.answered + ' من ' + srv.total + ' · فاضل ' + (srv.total - srv.answered) + ' · نسبة صحك ' + srv.percentage + '% من اللي جاوبته';
   const b = bestOf(id);
   const m = misOf(id).length;
-  const base = b ? ('أحسن نتيجة: ' + b.pct + '% (' + b.correct + '/' + b.total + ')') : 'لسه ماحلتهاش';
-  return m ? (base + ' · ' + m + ' غلط') : base;
+  const base = b ? '' : 'لسه ماحلتهاش';
+  return m ? ((base ? base + ' · ' : '') + m + ' غلط') : base;
 }
 
 function renderSubject(s){
@@ -3027,18 +3026,10 @@ function showResult(){
   }
   const total = state.queue.length;
   const pct = total ? Math.round(state.correct / total * 100) : 0;
-  const prevBest = (!state.review && LEC) ? bestOf(LEC.id) : null;
-  const best = (!state.review && LEC) ? saveBest(LEC.id, state.correct, total) : null;
+  if(!state.review && LEC) saveBest(LEC.id, state.correct, total);
   $('resTitle').textContent = (state.review ? 'مراجعة الأخطاء · ' : 'النتيجة · ') + (LEC ? LEC.ar : '');
   $('resPct').textContent = pct + '%';
   $('resLine').textContent = state.correct + ' صح من ' + total;
-  if(best){
-    const isNew = !prevBest || best.pct > prevBest.pct || (best.pct === prevBest.pct && best.correct > prevBest.correct);
-    $('resBest').textContent = (isNew ? 'أحسن نتيجة جديدة للمحاضرة 🎉 · ' : 'أحسن نتيجة ليك في المحاضرة دي: ') +
-      best.pct + '% (' + best.correct + '/' + best.total + ')';
-  } else {
-    $('resBest').textContent = '';
-  }
   const box = $('resParts');
   box.innerHTML = '';
   const keys = Object.keys(state.perPart).sort(function(a,b){ return a - b; });
