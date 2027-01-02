@@ -2030,7 +2030,7 @@ function loadAudioIndex(force){
   // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
   // has no entry for them, so clips 404 even though they exist.
   // The versioned URL also bypasses any old force-cached entry.
-  var url = 'data/audio-index.json?v=20270102-scrub' + (force ? ('&t=' + Date.now()) : '');
+  var url = 'data/audio-index.json?v=20270102-scrub2' + (force ? ('&t=' + Date.now()) : '');
   APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
