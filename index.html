@@ -2030,7 +2030,7 @@ function loadAudioIndex(force){
   // (e.g. asmaa-bank), and a force-cached copy from an earlier visit
   // has no entry for them, so clips 404 even though they exist.
   // The versioned URL also bypasses any old force-cached entry.
-  var url = 'data/audio-index.json?v=20261231-obgyn4' + (force ? ('&t=' + Date.now()) : '');
+  var url = 'data/audio-index.json?v=20270102-scrub' + (force ? ('&t=' + Date.now()) : '');
   APACK.index = fetch(url, {cache:'no-cache'})
     .then(function(r){ return r.ok ? r.json() : {}; })
     .catch(function(){ return {}; });
@@ -2745,7 +2745,7 @@ function renderQ(){
   $('scoreNow').textContent = state.correct;
   $('qcount').textContent = state.i + 1;
   $('prog').style.width = ((state.i + (done ? 1 : 0)) / state.queue.length * 100) + '%';
-  var SRC_LABEL = {doctor:'⭐ بنك الدكتور', book:'📖 من الكتاب', points:'📖 نقطة من الكتاب', topnesa:'🌐 TopNesa', arten:'🌐 Arten', ahmed:'📄 ملف أحمد', solved:'🤝 حليناه مع بعض'};
+  var SRC_LABEL = {doctor:'⭐ بنك الدكتور', book:'📖 من الكتاب', points:'📖 نقطة من الكتاب', topnesa:'🌐 TopNesa', arten:'🌐 Arten', ahmed:'📄 ملف أحمد', solved:'🤝 حليناه مع بعض', scrub:'📄 بنك النسا الجديد'};
   $('qbadge').textContent = ((q.src && SRC_LABEL[q.src]) ? SRC_LABEL[q.src] + ' · ' : (q.star ? '⭐ بنك الدكتور · ' : '')) + TYPE_LABEL[q.t] + ' · ' + TYPE_EN[q.t];
   paintStem(q.q);
   $('qar').textContent = q.qa || '';
